@@ -137,7 +137,7 @@ export default function AdminSetupPage() {
               </svg>
             </div>
             <div style={{ textAlign: 'start' }}>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#0f1f3d' }}>منصة PMO</div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: '#0f1f3d' }}>نسق PMO</div>
               <div style={{ fontSize: 11, color: '#c9983a', fontWeight: 600 }}>من الهدف إلى الأثر</div>
             </div>
           </div>

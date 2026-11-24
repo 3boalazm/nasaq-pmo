@@ -113,7 +113,7 @@ export default function LoginPage() {
             </div>
             <div>
               <div style={{ fontSize: 16, fontWeight: 800, color: '#fff', lineHeight: 1.1 }}>
-                {isRtl ? 'منصة تنفيذ PMO' : 'PMO Platform'}
+                {isRtl ? 'نسق PMO' : 'Nasaq PMO'}
               </div>
               <div style={{ fontSize: 10, color: '#c9983a', fontWeight: 700, letterSpacing: '.08em', marginTop: 2 }}>
                 {isRtl ? 'من الهدف إلى الأثر' : 'STRATEGY TO IMPACT'}
