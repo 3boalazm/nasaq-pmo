@@ -9,6 +9,7 @@
  * project is limited to roles that run delivery.
  */
 import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase/admin';
 import { NASAQ_SOURCE, NASAQ_URL, nasaqConfigured, nasaqFetch } from '@/lib/nasaq/server';
 
@@ -35,6 +36,29 @@ async function caller(req: NextRequest): Promise<{ uid: string } | NextResponse>
   }
 }
 
+/**
+ * The caller's profile, if the project belongs to their organisation; and
+ * records nasaqLinks/{projectId} -> orgId so events from نسق can find the
+ * project later (api/nasaq/events). Platform admins may open any org's project
+ * only through their own org, like everyone else.
+ */
+async function projectInCallersOrg(uid: string, projectId: string):
+    Promise<{ role: string; orgId: string } | NextResponse> {
+  const db = adminDb();
+  if (!db) return NextResponse.json({ error: 'firebase_admin_not_configured' }, { status: 503 });
+  if (!projectId || projectId.includes('/')) return NextResponse.json({ error: 'bad_project' }, { status: 400 });
+  const profile = (await db.collection('users').doc(uid).get()).data();
+  const orgId = String(profile?.orgId || '');
+  if (!profile || !orgId || profile.isActive !== true) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+  const project = await db.doc(`organizations/${orgId}/projects/${projectId}`).get();
+  if (!project.exists) return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  await db.doc(`nasaqLinks/${projectId}`).set(
+    { orgId, projectId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  return { role: String(profile.role || ''), orgId };
+}
+
 function notConnected() {
   return NextResponse.json({ error: 'nasaq_not_configured' }, { status: 503 });
 }
@@ -43,6 +67,8 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const who = await caller(req);
   if (who instanceof NextResponse) return who;
   if (!nasaqConfigured()) return notConnected();
+  const me = await projectInCallersOrg(who.uid, params.projectId);
+  if (me instanceof NextResponse) return me;
 
   const r = await nasaqFetch(`/api/links/${NASAQ_SOURCE}/${encodeURIComponent(params.projectId)}`);
   if (r.status === 404) return NextResponse.json({ linked: false, nasaqUrl: NASAQ_URL });
@@ -55,9 +81,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (who instanceof NextResponse) return who;
   if (!nasaqConfigured()) return notConnected();
 
-  const db = adminDb();
-  const profile = db ? (await db.collection('users').doc(who.uid).get()).data() : undefined;
-  if (!profile || !CAN_START.has(String(profile.role))) {
+  const me = await projectInCallersOrg(who.uid, params.projectId);
+  if (me instanceof NextResponse) return me;
+  if (!CAN_START.has(me.role)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 });
   }
 
