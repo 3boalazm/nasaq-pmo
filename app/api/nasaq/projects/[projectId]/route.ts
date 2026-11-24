@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase/admin';
 import { NASAQ_SOURCE, NASAQ_URL, nasaqConfigured, nasaqFetch } from '@/lib/nasaq/server';
+import { buildBrief, briefHash } from '@/lib/nasaq/brief';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -59,6 +60,24 @@ async function projectInCallersOrg(uid: string, projectId: string):
   return { role: String(profile.role || ''), orgId };
 }
 
+const appUrlOf = (req: NextRequest) =>
+  (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/+$/, '');
+
+/** Push the project file to نسق when it differs from what was sent last. */
+async function syncBrief(orgId: string, projectId: string, nasaqProjectId: string, appUrl: string) {
+  const db = adminDb();
+  if (!db || !nasaqProjectId) return;
+  const brief = await buildBrief(db, orgId, projectId, appUrl);
+  if (!brief) return;
+  const hash = briefHash(brief);
+  const link = db.doc(`nasaqLinks/${projectId}`);
+  if ((await link.get()).data()?.briefHash === hash) return;
+  const r = await nasaqFetch(`/api/projects/${encodeURIComponent(nasaqProjectId)}/brief`, {
+    method: 'PUT', body: JSON.stringify({ brief }),
+  });
+  if (r.ok) await link.set({ briefHash: hash, nasaqProjectId }, { merge: true });
+}
+
 function notConnected() {
   return NextResponse.json({ error: 'nasaq_not_configured' }, { status: 503 });
 }
@@ -73,7 +92,11 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   const r = await nasaqFetch(`/api/links/${NASAQ_SOURCE}/${encodeURIComponent(params.projectId)}`);
   if (r.status === 404) return NextResponse.json({ linked: false, nasaqUrl: NASAQ_URL });
   if (!r.ok) return NextResponse.json({ error: 'nasaq_error', status: r.status }, { status: 502 });
-  return NextResponse.json({ linked: true, summary: await r.json(), nasaqUrl: NASAQ_URL });
+  const summary = await r.json();
+  try {
+    await syncBrief(me.orgId, params.projectId, summary.project_id, appUrlOf(req));
+  } catch { /* the card still shows; the file is sent next time */ }
+  return NextResponse.json({ linked: true, summary, nasaqUrl: NASAQ_URL });
 }
 
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -91,7 +114,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const name = (body.name || '').trim();
   if (!name) return NextResponse.json({ error: 'name_required' }, { status: 422 });
 
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/+$/, '');
+  const appUrl = appUrlOf(req);
+  const db = adminDb();
+  const brief = db ? await buildBrief(db, me.orgId, params.projectId, appUrl) : null;
   const r = await nasaqFetch('/api/projects', {
     method: 'POST',
     body: JSON.stringify({
@@ -100,9 +125,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       source: NASAQ_SOURCE,
       external_id: params.projectId,
       external_url: `${appUrl}/projects/${params.projectId}`,
+      brief,
     }),
   });
   if (!r.ok) return NextResponse.json({ error: 'nasaq_error', status: r.status }, { status: 502 });
-  return NextResponse.json({ linked: true, summary: await r.json(), nasaqUrl: NASAQ_URL },
+  const created = await r.json();
+  if (db && brief) {
+    await db.doc(`nasaqLinks/${params.projectId}`)
+      .set({ briefHash: briefHash(brief), nasaqProjectId: created.project_id }, { merge: true });
+  }
+  return NextResponse.json({ linked: true, summary: created, nasaqUrl: NASAQ_URL },
                            { status: r.status });
 }
