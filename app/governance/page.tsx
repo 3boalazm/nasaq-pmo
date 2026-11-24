@@ -3,6 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import { ADD_NEW, AddNewOption, QuickCreateModal } from '@/components/forms/QuickCreate';
 import { fetchGates } from '@/lib/services/pmoServices';
 import {
   getGovernanceDecisionRights,
@@ -223,6 +226,21 @@ export default function GovernancePage() {
   const [savingFw,      setSavingFw]      = useState(false);
   const [savingAl,      setSavingAl]      = useState(false);
 
+  // Inline "+ add framework" from the alignment form
+  const [quickFw,       setQuickFw]       = useState(false);
+  const [quickFwForm,   setQuickFwForm]   = useState({ code: '', name: '' });
+  const [quickFwSaving, setQuickFwSaving] = useState(false);
+  const [quickFwError,  setQuickFwError]  = useState('');
+
+  // Drafts for every governance form on this page
+  const rightDraft = useFormDraft({ formKey: 'gov:right:new', value: rightForm, onRestore: setRightForm, open: showRightForm, onFound: () => setShowRightForm(true) });
+  const evDraft    = useFormDraft({ formKey: 'gov:evidence:new', value: evForm, onRestore: setEvForm, open: showEvForm, onFound: () => setShowEvForm(true) });
+  const cfDraft    = useFormDraft({ formKey: 'gov:conformance:new', value: cfForm, onRestore: setCfForm, open: showCfForm, onFound: () => setShowCfForm(true) });
+  const roleDraft  = useFormDraft({ formKey: 'gov:role:new', value: roleForm, onRestore: setRoleForm, open: showRoleForm, onFound: () => setShowRoleForm(true) });
+  const raciDraft  = useFormDraft({ formKey: 'gov:raci:new', value: raciForm, onRestore: setRaciForm, open: showRaciForm, onFound: () => setShowRaciForm(true) });
+  const fwDraft    = useFormDraft({ formKey: 'gov:framework:new', value: fwForm, onRestore: setFwForm, open: showFwForm, onFound: () => setShowFwForm(true) });
+  const alDraft    = useFormDraft({ formKey: 'gov:alignment:new', value: alForm, onRestore: setAlForm, open: showAlForm, onFound: () => setShowAlForm(true) });
+
   // Sprint 2H: Control Tower aggregate
   const [benefitsCount, setBenefitsCount] = useState(0);
   const [closureCount,  setClosureCount]  = useState(0); // Sprint 2M
@@ -323,6 +341,7 @@ export default function GovernancePage() {
         createdAt: new Date(), updatedAt: new Date(),
         createdBy: user.uid, updatedBy: user.uid,
       }, ...prev]);
+      void rightDraft.clear();
       setShowRightForm(false);
       setRightForm(BLANK_RIGHT);
     } catch { setRightFormErr(isAr ? 'فشل الحفظ' : 'Save failed'); }
@@ -351,6 +370,7 @@ export default function GovernancePage() {
         referenceCode: evForm.referenceCode, status: evForm.status ?? 'draft',
         createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid,
       }, ...prev]);
+      void evDraft.clear();
       setShowEvForm(false);
       setEvForm(BLANK_EV);
     } finally { setSavingEv(false); }
@@ -367,6 +387,7 @@ export default function GovernancePage() {
         status: cfForm.status ?? 'not_assessed', rationale: cfForm.rationale,
         createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid,
       }, ...prev]);
+      void cfDraft.clear();
       setShowCfForm(false);
       setCfForm(BLANK_CF);
     } finally { setSavingCf(false); }
@@ -386,6 +407,7 @@ export default function GovernancePage() {
         scope: roleForm.scope, isActive: roleForm.isActive ?? true,
         createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid,
       }, ...prev]);
+      void roleDraft.clear();
       setShowRoleForm(false);
       setRoleForm(BLANK_ROLE);
     } finally { setSavingRole(false); }
@@ -404,6 +426,7 @@ export default function GovernancePage() {
         notes: raciForm.notes || undefined,
         createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid,
       }, ...prev]);
+      void raciDraft.clear();
       setShowRaciForm(false);
       setRaciForm(BLANK_RACI);
     } finally { setSavingRaci(false); }
@@ -420,6 +443,7 @@ export default function GovernancePage() {
     try {
       const id = await createStandardFramework(profile.orgId, user.uid, fwForm);
       setFrameworks(prev => [{ id, orgId: profile.orgId, code: fwForm.code, name: fwForm.name, description: fwForm.description, version: fwForm.version, status: fwForm.status ?? 'active', createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid }, ...prev]);
+      void fwDraft.clear();
       setShowFwForm(false);
       setFwForm({ code: '', name: '', description: '', version: '', status: 'active' });
     } finally { setSavingFw(false); }
@@ -432,6 +456,7 @@ export default function GovernancePage() {
     try {
       const id = await createStandardAlignment(profile.orgId, user.uid, alForm);
       setAlignments(prev => [{ id, orgId: profile.orgId, frameworkId: alForm.frameworkId, controlId: alForm.controlId, targetType: alForm.targetType, targetId: alForm.targetId, alignmentStatus: alForm.alignmentStatus ?? 'not_assessed', rationale: alForm.rationale, createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid }, ...prev]);
+      void alDraft.clear();
       setShowAlForm(false);
       setAlForm({ frameworkId: '', targetType: 'governance', targetId: 'org', alignmentStatus: 'not_assessed', rationale: '' });
     } finally { setSavingAl(false); }
@@ -688,7 +713,7 @@ export default function GovernancePage() {
         />
 
         {showEvForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={evDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div style={{ gridColumn: '1/-1' }}>
                 <label style={lbl}>{isAr ? 'عنوان الدليل *' : 'Evidence Title *'}</label>
@@ -724,7 +749,7 @@ export default function GovernancePage() {
                 <input style={inp} value={evForm.description ?? ''} onChange={e => setEvForm(f => ({ ...f, description: e.target.value }))} placeholder={isAr ? 'وصف مختصر...' : 'Brief description...'} />
               </div>
             </div>
-            <FormActions onSave={handleCreateEvidence} onCancel={() => setShowEvForm(false)} saving={savingEv} isAr={isAr} />
+            <FormActions draft={evDraft} onSave={handleCreateEvidence} onCancel={() => setShowEvForm(false)} saving={savingEv} isAr={isAr} />
           </InlineFormCard>
         )}
 
@@ -766,7 +791,7 @@ export default function GovernancePage() {
         />
 
         {showCfForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={cfDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'مجال المطابقة' : 'Area'}</label>
@@ -785,7 +810,7 @@ export default function GovernancePage() {
                 <input style={inp} value={cfForm.rationale ?? ''} onChange={e => setCfForm(f => ({ ...f, rationale: e.target.value }))} placeholder={isAr ? 'اشرح اساس التقييم...' : 'Explain basis for assessment...'} />
               </div>
             </div>
-            <FormActions onSave={handleCreateConformance} onCancel={() => setShowCfForm(false)} saving={savingCf} isAr={isAr} />
+            <FormActions draft={cfDraft} onSave={handleCreateConformance} onCancel={() => setShowCfForm(false)} saving={savingCf} isAr={isAr} />
           </InlineFormCard>
         )}
 
@@ -823,7 +848,7 @@ export default function GovernancePage() {
         />
 
         {showRoleForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={roleDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'اسم الدور (عربي) *' : 'Role Name (Arabic) *'}</label>
@@ -860,7 +885,7 @@ export default function GovernancePage() {
                 </label>
               </div>
             </div>
-            <FormActions onSave={handleCreateRole} onCancel={() => setShowRoleForm(false)} saving={savingRole} isAr={isAr} disabled={!roleForm.name.trim()} />
+            <FormActions draft={roleDraft} onSave={handleCreateRole} onCancel={() => setShowRoleForm(false)} saving={savingRole} isAr={isAr} disabled={!roleForm.name.trim()} />
           </InlineFormCard>
         )}
 
@@ -907,7 +932,7 @@ export default function GovernancePage() {
         />
 
         {showRaciForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={raciDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'نوع الهدف' : 'Target Type'}</label>
@@ -951,7 +976,7 @@ export default function GovernancePage() {
                   placeholder={isAr ? 'ملاحظات اضافية...' : 'Additional notes...'} />
               </div>
             </div>
-            <FormActions onSave={handleCreateRaci} onCancel={() => setShowRaciForm(false)} saving={savingRaci} isAr={isAr} />
+            <FormActions draft={raciDraft} onSave={handleCreateRaci} onCancel={() => setShowRaciForm(false)} saving={savingRaci} isAr={isAr} />
           </InlineFormCard>
         )}
 
@@ -998,7 +1023,7 @@ export default function GovernancePage() {
         />
 
         {showFwForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={fwDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'الرمز *' : 'Code *'}</label>
@@ -1026,6 +1051,7 @@ export default function GovernancePage() {
               </div>
             </div>
             <FormActions
+              draft={fwDraft}
               onSave={handleCreateFramework}
               onCancel={() => setShowFwForm(false)}
               saving={savingFw}
@@ -1071,16 +1097,20 @@ export default function GovernancePage() {
         />
 
         {showAlForm && (
-          <InlineFormCard>
+          <InlineFormCard draft={alDraft}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'الاطار المرجعي' : 'Framework'}</label>
                 <select style={inp} value={alForm.frameworkId}
-                  onChange={e => setAlForm(f => ({ ...f, frameworkId: e.target.value }))}>
+                  onChange={e => {
+                    if (e.target.value === ADD_NEW) { setQuickFwForm({ code: '', name: '' }); setQuickFwError(''); setQuickFw(true); return; }
+                    setAlForm(f => ({ ...f, frameworkId: e.target.value }));
+                  }}>
                   <option value=''>{isAr ? '-- اختر اطار --' : '-- Select framework --'}</option>
                   {frameworks.map(fw => (
                     <option key={fw.id} value={fw.id}>{fw.code} - {fw.name}</option>
                   ))}
+                  <AddNewOption isAr={isAr} label={isAr ? 'إضافة إطار مرجعي جديد…' : 'Add new framework…'} />
                 </select>
               </div>
               <div>
@@ -1106,6 +1136,7 @@ export default function GovernancePage() {
               </div>
             </div>
             <FormActions
+              draft={alDraft}
               onSave={handleCreateAlignment}
               onCancel={() => setShowAlForm(false)}
               saving={savingAl}
@@ -1113,6 +1144,45 @@ export default function GovernancePage() {
               disabled={!alForm.frameworkId}
             />
           </InlineFormCard>
+        )}
+
+        {quickFw && (
+          <QuickCreateModal
+            title={isAr ? 'إطار مرجعي جديد' : 'New framework'}
+            subtitle={isAr ? 'يمكنك إكمال وصفه وإصداره لاحقاً من قسم الأطر' : 'Add its description and version later from the frameworks section'}
+            saving={quickFwSaving}
+            error={quickFwError}
+            onClose={() => setQuickFw(false)}
+            onSubmit={async () => {
+              if (!quickFwForm.code.trim() || !quickFwForm.name.trim()) {
+                setQuickFwError(isAr ? 'الرمز والاسم مطلوبان' : 'Code and name are required'); return;
+              }
+              if (!profile?.orgId || !user?.uid) return;
+              setQuickFwSaving(true); setQuickFwError('');
+              try {
+                const input: CreateFrameworkInput = { code: quickFwForm.code.trim(), name: quickFwForm.name.trim(), description: '', version: '', status: 'active' };
+                const id = await createStandardFramework(profile.orgId, user.uid, input);
+                setFrameworks(prev => [{ id, orgId: profile.orgId, code: input.code, name: input.name, description: input.description, version: input.version, status: 'active', createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid }, ...prev]);
+                setAlForm(f => ({ ...f, frameworkId: id }));
+                setQuickFw(false);
+              } catch {
+                setQuickFwError(isAr ? 'فشل الحفظ، حاول مرة أخرى' : 'Save failed, please retry');
+              } finally { setQuickFwSaving(false); }
+            }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
+              <div>
+                <label style={lbl}>{isAr ? 'الرمز *' : 'Code *'}</label>
+                <input style={inp} dir="ltr" value={quickFwForm.code} placeholder="ISO 21500"
+                  onChange={e => setQuickFwForm(f => ({ ...f, code: e.target.value }))} />
+              </div>
+              <div>
+                <label style={lbl}>{isAr ? 'الاسم *' : 'Name *'}</label>
+                <input style={inp} value={quickFwForm.name}
+                  onChange={e => setQuickFwForm(f => ({ ...f, name: e.target.value }))} />
+              </div>
+            </div>
+          </QuickCreateModal>
         )}
 
         {alignments.length === 0 ? (
@@ -1213,7 +1283,9 @@ export default function GovernancePage() {
                 </div>
                 {rightFormErr && <div style={{ padding: '8px 12px', background: '#fee2e2', borderRadius: 8, fontSize: 12, color: '#dc2626' }}>{rightFormErr}</div>}
               </div>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
+              <DraftNotice draft={rightDraft} style={{ marginTop: 14 }} />
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
+                <SaveDraftButton draft={rightDraft} />
                 <button onClick={() => setShowRightForm(false)} style={btnSec}>{isAr ? 'الغاء' : 'Cancel'}</button>
                 <button onClick={handleCreateRight} disabled={savingRight} style={btnPri}>{savingRight ? '...' : (isAr ? 'حفظ' : 'Save')}</button>
               </div>
@@ -1248,19 +1320,21 @@ function SectionHeader({ title, subtitle, onAdd, addLabel }: {
   );
 }
 
-function InlineFormCard({ children }: { children: React.ReactNode }) {
+function InlineFormCard({ children, draft }: { children: React.ReactNode; draft?: FormDraft }) {
   return (
     <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18, marginBottom: 8 }}>
+      {draft && <DraftNotice draft={draft} />}
       {children}
     </div>
   );
 }
 
-function FormActions({ onSave, onCancel, saving, isAr, disabled }: {
-  onSave: () => void; onCancel: () => void; saving: boolean; isAr: boolean; disabled?: boolean;
+function FormActions({ onSave, onCancel, saving, isAr, disabled, draft }: {
+  onSave: () => void; onCancel: () => void; saving: boolean; isAr: boolean; disabled?: boolean; draft?: FormDraft;
 }) {
   return (
-    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+      {draft && <SaveDraftButton draft={draft} />}
       <button onClick={onCancel} style={btnSec}>{isAr ? 'الغاء' : 'Cancel'}</button>
       <button onClick={onSave} disabled={saving || disabled} style={{ ...btnPri, opacity: disabled ? 0.5 : 1 }}>
         {saving ? '...' : (isAr ? 'حفظ' : 'Save')}

@@ -108,6 +108,14 @@ service cloud.firestore {
       allow delete: if isPlatformAdmin();
     }
 
+    // ─── Form drafts (lib/services/draftService.ts) ───────────────────────────
+    // Autosaved, unsubmitted form state. Owner-only: kept under the user's own
+    // document rather than organizations/{orgId}, whose catch-all rule would
+    // let every member of the org read them.
+    match /users/{userId}/drafts/{draftId} {
+      allow read, write: if isActiveUser() && request.auth.uid == userId;
+    }
+
     // ─── Invitation Tokens ────────────────────────────────────────────────────
 
     match /userSetupTokens/{email} {

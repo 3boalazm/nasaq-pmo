@@ -18,6 +18,9 @@ import type {
   StakeholderType, StakeholderAuthorityLevel,
   CommunicationPreference,
 } from '@/lib/types';
+import { validateStakeholder, validateClient } from '@/lib/validation/forms';
+import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 
 // ─── Tab type ─────────────────────────────────────────────────────────────────
 
@@ -134,6 +137,20 @@ export default function Client360Page() {
   const [editSaving, setEditSaving] = useState(false);
   const [editError,  setEditError]  = useState('');
 
+  // ── Drafts ──────────────────────────────────────────────────────────────
+  const shDraft = useFormDraft<CreateStakeholderInput>({
+    formKey:   `stakeholder:new:${clientId}`,
+    value:     shForm,
+    onRestore: setShForm,
+    open:      showSHForm,
+    onFound:   () => { setTab('stakeholders'); setShowSHForm(true); },
+  });
+  const shEditDraft = useFormDraft<UpdateStakeholderInput>({
+    formKey:   editingSH ? `stakeholder:edit:${clientId}:${editingSH.id}` : null,
+    value:     shEditForm,
+    onRestore: setShEditForm,
+  });
+
   // ── Load ────────────────────────────────────────────────────────────────
 
   const loadAll = useCallback(async () => {
@@ -168,16 +185,12 @@ export default function Client360Page() {
   async function handleAddStakeholder(e: React.FormEvent) {
     e.preventDefault();
     setShError('');
-    if (!shForm.name.trim())  { setShError(isAr ? 'الاسم مطلوب' : 'Name is required'); return; }
-    if (!shForm.role.trim())  { setShError(isAr ? 'المسمى الوظيفي مطلوب' : 'Role is required'); return; }
-    if (!shForm.email.trim()) { setShError(isAr ? 'البريد مطلوب' : 'Email is required'); return; }
-    if (!shForm.stakeholderType) { setShError(isAr ? 'نوع المشاركة مطلوب' : 'Stakeholder type is required'); return; }
-    if (shForm.isDecisionMaker && shForm.authorityLevel === 'low') {
-      setShError(isAr ? 'صاحب القرار لا يمكن أن يكون مستوى صلاحيته منخفضاً' : 'Decision makers cannot have low authority level'); return;
-    }
+    const shErr = validateStakeholder(shForm, isAr);
+    if (shErr) { setShError(shErr); return; }
     setShSaving(true);
     try {
       await createStakeholder(profile!.orgId, clientId, shForm);
+      void shDraft.clear();
       setShowSHForm(false);
       setShForm({ name: '', role: '', email: '', phone: '',
         stakeholderType: 'other', authorityLevel: 'medium',
@@ -213,6 +226,7 @@ export default function Client360Page() {
     setShEditSaving(true);
     try {
       await updateStakeholder(profile!.orgId, clientId, editingSH!.id, shEditForm);
+      void shEditDraft.clear();
       setEditingSH(null);
       const s = await getStakeholders(profile!.orgId, clientId);
       setStakeholders(s);
@@ -241,15 +255,22 @@ export default function Client360Page() {
     setShowEdit(true);
   }
 
+  const editDraft = useFormDraft<UpdateClientInput>({
+    formKey:   client ? `client:edit:${clientId}` : null,
+    value:     editForm,
+    onRestore: setEditForm,
+    open:      showEdit,
+    onFound:   openEdit,
+  });
+
   async function handleEditSave(e: React.FormEvent) {
     e.preventDefault();
-    const n = editForm.name;
-    if (!n?.ar?.trim() && !n?.en?.trim()) {
-      setEditError(isAr ? 'اسم العميل مطلوب' : 'Client name is required'); return;
-    }
+    const nameErr = validateClient({ name: editForm.name ?? { ar: '', en: '' } }, isAr);
+    if (nameErr) { setEditError(nameErr); return; }
     setEditSaving(true);
     try {
       await updateClient(profile!.orgId, clientId, user!.uid, editForm);
+      void editDraft.clear();
       const updated = await getClient(profile!.orgId, clientId);
       if (updated) setClient(updated);
       setShowEdit(false);
@@ -302,7 +323,7 @@ export default function Client360Page() {
       {/* ─ Edit form ─ */}
       {showEdit && (
         <EditForm isAr={isAr} form={editForm} setForm={setEditForm}
-          error={editError} saving={editSaving}
+          error={editError} saving={editSaving} draft={editDraft}
           onSubmit={handleEditSave}
           onCancel={() => { setShowEdit(false); setEditError(''); }} />
       )}
@@ -436,6 +457,7 @@ export default function Client360Page() {
           form={shForm} setForm={setShForm}
           saving={shSaving} error={shError}
           onSubmit={handleAddStakeholder}
+          addDraft={shDraft} editDraft={shEditDraft}
           onDeactivate={handleDeactivateStakeholder}
           editingSH={editingSH}
           editForm={shEditForm} setEditForm={setShEditForm}
@@ -619,7 +641,7 @@ const CHANNEL_OPTIONS: { value: CommunicationPreference['channel']; ar: string; 
 ];
 
 function StakeholdersTab({ stakeholders, isAr, showForm, setShowForm, form, setForm,
-  saving, error, onSubmit, onDeactivate,
+  saving, error, onSubmit, addDraft, editDraft, onDeactivate,
   editingSH, editForm, setEditForm, editSaving, editError, onOpenEdit, onEditSubmit, onCancelEdit,
 }: {
   stakeholders: Stakeholder[]; isAr: boolean;
@@ -627,6 +649,8 @@ function StakeholdersTab({ stakeholders, isAr, showForm, setShowForm, form, setF
   form: CreateStakeholderInput; setForm: React.Dispatch<React.SetStateAction<CreateStakeholderInput>>;
   saving: boolean; error: string;
   onSubmit:     (e: React.FormEvent) => void;
+  addDraft:     FormDraft;
+  editDraft:    FormDraft;
   onDeactivate: (id: string) => void;
   editingSH:    Stakeholder | null;
   editForm:     UpdateStakeholderInput;
@@ -757,14 +781,16 @@ function StakeholdersTab({ stakeholders, isAr, showForm, setShowForm, form, setF
           <h4 style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>
             {isAr ? 'إضافة صاحب مصلحة جديد' : 'Add New Stakeholder'}
           </h4>
+          <DraftNotice draft={addDraft} />
           <form onSubmit={onSubmit}>
             <StakeholderFormFields f={form} setF={(v) => setForm(v)} />
             {error && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 8 }}>{error}</p>}
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <button type="submit" disabled={saving || addDMWarning}
                 style={{ ...btnPri, opacity: (saving || addDMWarning) ? 0.5 : 1 }}>
                 {saving ? '...' : (isAr ? '✓ إضافة' : '✓ Add')}
               </button>
+              <SaveDraftButton draft={addDraft} />
               <button type="button" onClick={() => setShowForm(false)} style={btnSec}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
@@ -876,14 +902,16 @@ function StakeholdersTab({ stakeholders, isAr, showForm, setShowForm, form, setF
               {/* Inline edit form */}
               {isEditing && (
                 <div style={{ borderTop: '1px solid var(--color-border)', padding: '14px 14px 12px', background: '#fafbfc' }}>
+                  <DraftNotice draft={editDraft} />
                   <form onSubmit={onEditSubmit}>
                     <StakeholderFormFields f={editForm} setF={setEditForm} isEdit />
                     {editError && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 8 }}>{editError}</p>}
-                    <div style={{ display: 'flex', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <button type="submit" disabled={editSaving || editDMWarning}
                         style={{ ...btnPri, padding: '6px 14px', fontSize: 12, opacity: (editSaving || editDMWarning) ? 0.5 : 1 }}>
                         {editSaving ? '...' : (isAr ? '✓ حفظ' : '✓ Save')}
                       </button>
+                      <SaveDraftButton draft={editDraft} style={{ padding: '6px 12px', fontSize: 12 }} />
                       <button type="button" onClick={onCancelEdit} style={{ ...btnSec, padding: '6px 14px', fontSize: 12 }}>
                         {isAr ? 'إلغاء' : 'Cancel'}
                       </button>
@@ -1164,9 +1192,9 @@ function fromLines(text: string): { ar: string; en: string }[] {
   return text.split('\n').map((l: string) => l.trim()).filter(Boolean).map((l: string) => ({ ar: l, en: l }));
 }
 
-function EditForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: {
+function EditForm({ isAr, form, setForm, error, saving, draft, onSubmit, onCancel }: {
   isAr: boolean; form: UpdateClientInput; setForm: (f: UpdateClientInput) => void;
-  error: string; saving: boolean; onSubmit: (e: React.FormEvent) => void; onCancel: () => void;
+  error: string; saving: boolean; draft: FormDraft; onSubmit: (e: React.FormEvent) => void; onCancel: () => void;
 }) {
   const name = form.name ?? { ar: '', en: '' };
   return (
@@ -1177,6 +1205,7 @@ function EditForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: {
         </h3>
         <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
       </div>
+      <DraftNotice draft={draft} />
       <form onSubmit={onSubmit}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
           <IFL label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}>
@@ -1239,10 +1268,11 @@ function EditForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: {
           </IFL>
         </div>
         {error && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>{error}</p>}
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" disabled={saving} style={{ ...btnPri, opacity: saving ? 0.6 : 1 }}>
             {saving ? '...' : (isAr ? '✓ حفظ' : '✓ Save')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={onCancel} style={btnSec}>{isAr ? 'إلغاء' : 'Cancel'}</button>
         </div>
       </form>

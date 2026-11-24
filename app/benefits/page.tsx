@@ -5,6 +5,8 @@ export const dynamic = 'force-dynamic';
 import React, { useEffect, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
   getBenefits, createBenefit,
   type CreateBenefitInput, type BenefitFilters,
@@ -90,6 +92,11 @@ export default function BenefitsPage() {
   const [saving,    setSaving]    = useState(false);
   const [formError, setFormError] = useState('');
 
+  const draft = useFormDraft<CreateBenefitInput>({
+    formKey: 'benefit:new', value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
+
   // Load
   useEffect(() => {
     if (!profile?.orgId) return;
@@ -133,6 +140,7 @@ export default function BenefitsPage() {
         createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid,
       };
       setBenefits(prev => [newB, ...prev]);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK });
     } catch { setFormError(isAr ? 'فشل الحفظ' : 'Save failed'); }
@@ -190,6 +198,7 @@ export default function BenefitsPage() {
             <h3 style={{ margin: '0 0 16px', fontSize: 14, fontWeight: 800, color: '#0f1f3d' }}>
               💎 {isAr ? 'تسجيل فائدة جديدة' : 'Register New Benefit'}
             </h3>
+            <DraftNotice draft={draft} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div style={{ gridColumn: '1/-1' }}>
                 <label style={lbl}>{isAr ? 'اسم الفائدة *' : 'Benefit Name *'}</label>
@@ -244,7 +253,8 @@ export default function BenefitsPage() {
               </div>
             </div>
             {formError && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>⚠️ {formError}</p>}
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16 }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <SaveDraftButton draft={draft} />
               <button onClick={() => setShowForm(false)} style={{ padding: '9px 20px', fontSize: 13, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 8, cursor: 'pointer', color: '#4a5673' }}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>

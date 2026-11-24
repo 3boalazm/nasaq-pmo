@@ -17,6 +17,9 @@ import { listUniversityEntities } from '@/lib/services/organizationService';
 import { assessRequestGovernanceReadiness } from '@/lib/services/governanceReadinessService';
 import type { GovernanceReadinessResult } from '@/lib/types';
 import { AppShell } from '@/components/layout/AppShell';
+import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import { ADD_NEW, AddNewOption, QuickClientModal } from '@/components/forms/QuickCreate';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -115,6 +118,26 @@ export default function RequestsPage() {
   // Sprint 2J: organization entities for dropdown pickers
   // Sprint 2J: organization entities for dropdown pickers
   const [entities, setEntities] = useState<UniversityEntity[]>([]);
+  const [addClient, setAddClient] = useState(false);
+
+  // Autosaved draft of the new-request form (reopens the form when one is waiting)
+  const draft = useFormDraft<CreateRequestInput>({
+    formKey:   'request:new',
+    value:     form,
+    onRestore: setForm,
+    open:      showForm,
+    onFound:   () => setShowForm(true),
+  });
+
+  // Goals follow the selected client (also after a draft restore)
+  useEffect(() => {
+    if (!form.clientId || !profile?.orgId) { setClientGoals([]); return; }
+    let live = true;
+    getGoals(profile.orgId, form.clientId)
+      .then(goals => { if (live) setClientGoals(goals.filter(g => g.status === 'active')); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [form.clientId, profile?.orgId]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -146,20 +169,15 @@ export default function RequestsPage() {
     }
   }
 
-  async function onClientChange(clientId: string) {
-    const client = clients.find(c => c.id === clientId);
+  function onClientChange(clientId: string, list: Client[] = clients) {
+    if (clientId === ADD_NEW) { setAddClient(true); return; }
+    const client = list.find(c => c.id === clientId);
     setForm(f => ({
       ...f,
       clientId,
       clientName: client ? (typeof client.name === 'string' ? client.name : client.name.ar) : '',
       linkedGoalIds: [], linkedGoalNames: [],
     }));
-    if (clientId) {
-      const goals = await getGoals(profile!.orgId, clientId);
-      setClientGoals(goals.filter(g => g.status === 'active'));
-    } else {
-      setClientGoals([]);
-    }
   }
 
   function toggleGoal(goal: ClientGoal) {
@@ -187,6 +205,7 @@ export default function RequestsPage() {
     setSaving(true);
     try {
       await createRequest(profile!.orgId, user!.uid, form);
+      void draft.clear();
       setShowForm(false);
       resetForm();
       await loadAll();
@@ -295,7 +314,18 @@ export default function RequestsPage() {
           clients={clients} clientGoals={clientGoals}
           onClientChange={onClientChange} toggleGoal={toggleGoal}
           liveScore={liveScore} formError={formError} saving={saving}
+          draft={draft}
           onSubmit={handleCreate} onCancel={() => { setShowForm(false); resetForm(); }}
+        />
+      )}
+      {addClient && (
+        <QuickClientModal
+          onClose={() => setAddClient(false)}
+          onCreated={(id, list) => {
+            setClients(list);
+            onClientChange(id, list);
+            setAddClient(false);
+          }}
         />
       )}
 
@@ -657,7 +687,7 @@ function RequestCard({
 
 // ─── Create Form ──────────────────────────────────────────────────────────────
 
-function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onClientChange, toggleGoal, liveScore, formError, saving, onSubmit, onCancel }: {
+function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onClientChange, toggleGoal, liveScore, formError, saving, draft, onSubmit, onCancel }: {
   isAr: boolean;
   form: CreateRequestInput;
   setForm: (f: CreateRequestInput) => void;
@@ -669,6 +699,7 @@ function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onCli
   liveScore: ReturnType<typeof calculatePriorityScore>;
   formError: string;
   saving: boolean;
+  draft: FormDraft;
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }) {
@@ -693,6 +724,7 @@ function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onCli
         </div>
       </div>
 
+      <DraftNotice draft={draft} />
       <form onSubmit={onSubmit}>
         {/* ── Core Fields ──────────────────────────────────────────────── */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
@@ -700,6 +732,7 @@ function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onCli
             <select style={inputStyle} value={form.clientId} onChange={e => onClientChange(e.target.value)}>
               <option value="">{isAr ? '-- اختر عميلاً --' : '-- Select a client --'}</option>
               {clients.map(c => <option key={c.id} value={c.id}>{typeof c.name === 'string' ? c.name : (isAr ? c.name.ar : c.name.en)}</option>)}
+              <AddNewOption isAr={isAr} label={isAr ? 'إضافة عميل جديد…' : 'Add new client…'} />
             </select>
           </FL>
           <FL label={isAr ? 'الراعي' : 'Sponsor'} required>
@@ -845,10 +878,11 @@ function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onCli
 
         {/* ── Submit ───────────────────────────────────────────────────── */}
         {formError && <p style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{formError}</p>}
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" disabled={saving} style={btnPrimary}>
-            {saving ? '...' : (isAr ? 'حفظ كمسودة' : 'Save as Draft')}
+            {saving ? '...' : (isAr ? '✓ إنشاء الطلب' : '✓ Create Request')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={onCancel} style={btnSecondary}>{isAr ? 'إلغاء' : 'Cancel'}</button>
         </div>
       </form>

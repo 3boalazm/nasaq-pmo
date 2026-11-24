@@ -11,6 +11,10 @@ import {
   type CreateGoalInput, type UpdateGoalInput,
 } from '@/lib/services/goalService';
 import type { Client, ClientGoal, Stakeholder, GoalPriority, GoalStatus } from '@/lib/types';
+import { blankGoalForm, validateGoal, type GoalFormState } from '@/lib/validation/forms';
+import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import { ADD_NEW, AddNewOption, AddNewButton, QuickStakeholderModal } from '@/components/forms/QuickCreate';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -50,33 +54,6 @@ function statusMeta(s: string) {
   return STATUS_OPTIONS.find(o => o.value === s) ?? STATUS_OPTIONS[0];
 }
 
-// ─── Form state type ──────────────────────────────────────────────────────────
-
-interface GoalFormState {
-  nameAr:    string;
-  nameEn:    string;
-  descAr:    string;
-  descEn:    string;
-  kpiNameAr: string;
-  kpiNameEn: string;
-  targetValue:  string;
-  currentValue: string;
-  unit:         string;
-  priority:     GoalPriority;
-  status:       GoalStatus;
-  ownerStakeholderId: string;
-}
-
-function blankForm(clientId: string): GoalFormState {
-  return {
-    nameAr: '', nameEn: '', descAr: '', descEn: '',
-    kpiNameAr: '', kpiNameEn: '',
-    targetValue: '', currentValue: '0', unit: '%',
-    priority: 'high', status: 'active',
-    ownerStakeholderId: '',
-  };
-}
-
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function ClientGoalsPage() {
@@ -95,9 +72,21 @@ export default function ClientGoalsPage() {
 
   const [showForm,   setShowForm]   = useState(false);
   const [editGoal,   setEditGoal]   = useState<ClientGoal | null>(null);
-  const [form,       setForm]       = useState<GoalFormState>(blankForm(clientId));
+  const [form,       setForm]       = useState<GoalFormState>(blankGoalForm());
   const [saving,     setSaving]     = useState(false);
   const [formError,  setFormError]  = useState('');
+
+  // Inline "+ add stakeholder" for the owner field
+  const [addOwner, setAddOwner] = useState(false);
+
+  // Draft: one for a new goal per client, one per goal being edited
+  const draft = useFormDraft<GoalFormState>({
+    formKey:   editGoal ? `goal:edit:${clientId}:${editGoal.id}` : `goal:new:${clientId}`,
+    value:     form,
+    onRestore: setForm,
+    open:      showForm,
+    onFound:   () => { setForm(blankGoalForm()); setShowForm(true); },
+  });
 
   // Quick-update currentValue inline
   const [updatingId,    setUpdatingId]    = useState<string | null>(null);
@@ -135,7 +124,7 @@ export default function ClientGoalsPage() {
 
   function openCreate() {
     setEditGoal(null);
-    setForm(blankForm(clientId));
+    setForm(blankGoalForm());
     setFormError('');
     setShowForm(true);
   }
@@ -163,22 +152,7 @@ export default function ClientGoalsPage() {
   // ── Validate ──────────────────────────────────────────────────────────────
 
   function validate(f: GoalFormState): string {
-    if (!f.nameAr.trim() && !f.nameEn.trim())
-      return isAr ? 'اسم الهدف مطلوب' : 'Goal name is required';
-    if (!f.kpiNameAr.trim() && !f.kpiNameEn.trim())
-      return isAr ? 'اسم مؤشر الأداء مطلوب' : 'KPI name is required';
-    const tv = Number(f.targetValue);
-    if (isNaN(tv) || tv <= 0)
-      return isAr ? 'القيمة المستهدفة يجب أن تكون رقماً أكبر من صفر' : 'Target value must be a number greater than 0';
-    const cv = Number(f.currentValue);
-    if (isNaN(cv) || cv < 0)
-      return isAr ? 'القيمة الحالية يجب أن تكون صفراً أو أكبر' : 'Current value must be 0 or greater';
-    if (!f.ownerStakeholderId)
-      return isAr ? 'يجب اختيار المسؤول من قائمة أصحاب المصلحة' : 'Owner must be selected from stakeholders';
-    const ownerExists = stakeholders.some(s => s.id === f.ownerStakeholderId && s.isActive);
-    if (!ownerExists)
-      return isAr ? 'المسؤول المختار غير موجود أو غير نشط' : 'Selected owner is not active';
-    return '';
+    return validateGoal(f, stakeholders, isAr);
   }
 
   // ── Save ──────────────────────────────────────────────────────────────────
@@ -214,8 +188,9 @@ export default function ClientGoalsPage() {
         };
         await updateGoal(profile!.orgId, clientId, editGoal.id, user!.uid, updatePayload);
       } else {
-        await createGoal(profile!.orgId, user!.uid, payload);
+        await createGoal(profile!.orgId, user!.uid, { ...payload, status: form.status });
       }
+      void draft.clear();
 
       setShowForm(false);
       setEditGoal(null);
@@ -317,11 +292,28 @@ export default function ClientGoalsPage() {
           isAr={isAr}
           form={form} setForm={setForm}
           stakeholders={stakeholders}
+          draft={draft}
+          onAddStakeholder={() => setAddOwner(true)}
           formError={formError}
           saving={saving}
           isEdit={!!editGoal}
           onSubmit={handleSave}
           onCancel={() => { setShowForm(false); setEditGoal(null); setFormError(''); }}
+        />
+      )}
+
+      {addOwner && client && (
+        <QuickStakeholderModal
+          clientId={clientId}
+          clientName={getName(client.name, isAr)}
+          initialType="decision_maker"
+          title={isAr ? 'مسؤول الهدف — صاحب مصلحة جديد' : 'Goal owner — new stakeholder'}
+          onClose={() => setAddOwner(false)}
+          onCreated={(id, list) => {
+            setStakeholders(list);
+            setForm(f => ({ ...f, ownerStakeholderId: id }));
+            setAddOwner(false);
+          }}
         />
       )}
 
@@ -492,11 +484,13 @@ export default function ClientGoalsPage() {
 
 // ─── Goal Form ─────────────────────────────────────────────────────────────────
 
-function GoalForm({ isAr, form, setForm, stakeholders, formError, saving, isEdit, onSubmit, onCancel }: {
+function GoalForm({ isAr, form, setForm, stakeholders, draft, onAddStakeholder, formError, saving, isEdit, onSubmit, onCancel }: {
   isAr: boolean;
   form: GoalFormState;
   setForm: (f: GoalFormState) => void;
   stakeholders: Stakeholder[];
+  draft: FormDraft;
+  onAddStakeholder: () => void;
   formError: string;
   saving: boolean;
   isEdit: boolean;
@@ -516,6 +510,8 @@ function GoalForm({ isAr, form, setForm, stakeholders, formError, saving, isEdit
         </h3>
         <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
       </div>
+
+      <DraftNotice draft={draft} />
 
       <form onSubmit={onSubmit}>
 
@@ -624,18 +620,22 @@ function GoalForm({ isAr, form, setForm, stakeholders, formError, saving, isEdit
               ...iSt,
               borderColor: !form.ownerStakeholderId ? 'var(--color-border)' : undefined,
             }} value={form.ownerStakeholderId}
-              onChange={e => setForm({ ...form, ownerStakeholderId: e.target.value })}>
+              onChange={e => {
+                if (e.target.value === ADD_NEW) { onAddStakeholder(); return; }
+                setForm({ ...form, ownerStakeholderId: e.target.value });
+              }}>
               <option value="">{isAr ? '— اختر من أصحاب المصلحة —' : '— Select from stakeholders —'}</option>
               {stakeholders.filter(s => s.isActive).map(s => (
                 <option key={s.id} value={s.id}>
                   {s.name}{s.isDecisionMaker ? (isAr ? ' ⭐' : ' ⭐') : ''}
                 </option>
               ))}
+              <AddNewOption isAr={isAr} label={isAr ? 'إضافة صاحب مصلحة جديد…' : 'Add new stakeholder…'} />
             </select>
-            {stakeholders.length === 0 && (
-              <p style={{ margin: '4px 0 0', fontSize: 10, color: '#dc2626' }}>
-                {isAr ? 'أضف أصحاب مصلحة أولاً من ملف العميل' : 'Add stakeholders first from the client profile'}
-              </p>
+            {stakeholders.filter(s => s.isActive).length === 0 && (
+              <AddNewButton isAr={isAr} onClick={onAddStakeholder}
+                label={isAr ? 'إضافة صاحب مصلحة الآن' : 'Add a stakeholder now'}
+                style={{ marginTop: 6, padding: '4px 10px', fontSize: 11 }} />
             )}
           </FL>
         </div>
@@ -654,6 +654,7 @@ function GoalForm({ isAr, form, setForm, stakeholders, formError, saving, isEdit
                 ? (isAr ? '✓ حفظ التعديلات' : '✓ Save Changes')
                 : (isAr ? '✓ إضافة الهدف' : '✓ Add Goal')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={onCancel} style={btnSec}>
             {isAr ? 'إلغاء' : 'Cancel'}
           </button>

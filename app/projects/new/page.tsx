@@ -13,6 +13,13 @@ import type {
   ProjectStatus, Priority, RAGStatus,
   ProjectClassification, EngagementType, PortfolioCategory,
 } from '@/lib/types';
+import { validateProjectCore } from '@/lib/validation/forms';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import {
+  ADD_NEW, AddNewOption, AddNewButton,
+  QuickClientModal, QuickGoalModal, QuickStakeholderModal,
+} from '@/components/forms/QuickCreate';
 
 // ─── Classification options ───────────────────────────────────────────────────
 
@@ -128,6 +135,7 @@ export default function NewProjectPage() {
   const [saving,       setSaving]       = useState(false);
   const [errors,       setErrors]       = useState<Record<string, string>>({});
   const [globalError,  setGlobalError]  = useState('');
+  const [quick,        setQuick]        = useState<'client' | 'goal' | 'sponsor' | null>(null);
 
   const preClientId = searchParams.get('clientId') ?? '';
   const preGoalId   = searchParams.get('goalId')   ?? '';
@@ -153,6 +161,13 @@ export default function NewProjectPage() {
     portfolioCategory: '' as PortfolioCategory | '',
   });
 
+  // Autosaved draft — coming back to /projects/new picks up where the user left off
+  const draft = useFormDraft({
+    formKey:   preClientId ? `project:new:${preClientId}` : 'project:new',
+    value:     form,
+    onRestore: setForm,
+  });
+
   // ── Load data ──────────────────────────────────────────────────────────────
 
   const loadClients = useCallback(async () => {
@@ -161,18 +176,10 @@ export default function NewProjectPage() {
     try {
       const cls = await getClients(profile.orgId);
       setClients(cls.filter(c => c.status === 'active' || c.status === 'draft'));
-      if (preClientId) {
-        const [g, s] = await Promise.all([
-          getGoals(profile.orgId, preClientId),
-          getStakeholders(profile.orgId, preClientId),
-        ]);
-        setGoals(g.filter(g => g.status === 'active'));
-        setStakeholders(s);
-      }
     } finally {
       setLoadingData(false);
     }
-  }, [profile, preClientId]);
+  }, [profile]);
 
   useEffect(() => {
     if (!isLoading && user && profile) loadClients();
@@ -180,18 +187,27 @@ export default function NewProjectPage() {
 
   // ── Client change ──────────────────────────────────────────────────────────
 
-  async function onClientChange(clientId: string) {
+  function onClientChange(clientId: string) {
+    if (clientId === ADD_NEW) { setQuick('client'); return; }
     setForm(f => ({ ...f, clientId, linkedGoalIds: [], sponsorStakeholderId: '' }));
+  }
+
+  // Goals + stakeholders always follow the selected client (also after a draft restore)
+  const orgId = profile?.orgId;
+  useEffect(() => {
     setGoals([]);
     setStakeholders([]);
-    if (!clientId || !profile?.orgId) return;
-    const [g, s] = await Promise.all([
-      getGoals(profile.orgId, clientId),
-      getStakeholders(profile.orgId, clientId),
-    ]);
-    setGoals(g.filter(g => g.status === 'active'));
-    setStakeholders(s);
-  }
+    if (!form.clientId || !orgId) return;
+    let live = true;
+    Promise.all([getGoals(orgId, form.clientId), getStakeholders(orgId, form.clientId)])
+      .then(([g, s]) => {
+        if (!live) return;
+        setGoals(g.filter(g => g.status === 'active'));
+        setStakeholders(s);
+      })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [form.clientId, orgId]);
 
   function toggleGoal(goalId: string) {
     setForm(f => ({
@@ -216,39 +232,7 @@ export default function NewProjectPage() {
   // ── Validation ─────────────────────────────────────────────────────────────
 
   function validate(): boolean {
-    const e: Record<string, string> = {};
-
-    if (!form.nameAr.trim() && !form.nameEn.trim())
-      e.name = isAr ? 'اسم المشروع مطلوب' : 'Project name is required';
-
-    if (!form.clientId)
-      e.clientId = isAr ? 'العميل مطلوب' : 'Client is required';
-
-    if (form.linkedGoalIds.length === 0)
-      e.goals = isAr ? 'يجب ربط هدف واحد على الأقل' : 'At least one goal must be linked';
-
-    if (!form.startDate)
-      e.startDate = isAr ? 'تاريخ البدء مطلوب' : 'Start date is required';
-
-    if (!form.endDate)
-      e.endDate = isAr ? 'تاريخ الانتهاء مطلوب' : 'End date is required';
-
-    if (form.startDate && form.endDate && form.endDate < form.startDate)
-      e.endDate = isAr
-        ? 'تاريخ الانتهاء لا يمكن أن يكون قبل تاريخ البدء'
-        : 'End date cannot be before start date';
-
-    if (form.ragStatus === 'red' && !form.ragReason.trim())
-      e.ragReason = isAr ? 'سبب الحالة الحمراء مطلوب' : 'Reason is required when RAG is red';
-
-    if (form.clientId && form.linkedGoalIds.length > 0) {
-      const invalid = form.linkedGoalIds.filter(id => !goals.find(g => g.id === id));
-      if (invalid.length > 0)
-        e.goals = isAr
-          ? 'بعض الأهداف المختارة لا تنتمي للعميل المحدد'
-          : 'Some selected goals do not belong to the selected client';
-    }
-
+    const e = validateProjectCore(form, goals, isAr);
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -287,6 +271,7 @@ export default function NewProjectPage() {
         portfolioCategory: form.portfolioCategory || undefined,
       };
       const id = await createProject(profile!.orgId, user!.uid, input);
+      void draft.clear();
       router.push(`/projects/${id}`);
     } catch {
       setGlobalError(isAr ? 'فشل الحفظ، حاول مرة أخرى' : 'Save failed, please retry');
@@ -318,6 +303,8 @@ export default function NewProjectPage() {
             : 'Every project must link to a client and a strategic goal'}
         </p>
       </div>
+
+      <DraftNotice draft={draft} />
 
       <form onSubmit={handleSubmit}>
 
@@ -453,6 +440,7 @@ export default function NewProjectPage() {
               {clients.map(c => (
                 <option key={c.id} value={c.id}>{getName(c.name, isAr)}</option>
               ))}
+              <AddNewOption isAr={isAr} label={isAr ? 'إضافة عميل جديد…' : 'Add new client…'} />
             </select>
           </FL>
 
@@ -463,14 +451,16 @@ export default function NewProjectPage() {
                 <span style={{ color: '#dc2626' }}> *</span>
               </label>
               {goals.length === 0 ? (
-                <div style={{ padding: '10px 14px', background: '#fef3c7', borderRadius: 8, fontSize: 13, color: '#92400e' }}>
-                  ⚠️ {isAr
-                    ? 'لا توجد أهداف نشطة لهذا العميل — أضف هدفاً أولاً من ملف العميل'
-                    : 'No active goals for this client — add a goal from the client profile first'}
-                  <button type="button" onClick={() => router.push(`/clients/${form.clientId}/goals`)}
-                    style={{ marginInlineStart: 8, ...linkBtnInline, color: '#92400e', textDecoration: 'underline' }}>
-                    {isAr ? 'الذهاب للأهداف' : 'Go to goals'}
-                  </button>
+                <div style={{
+                  padding: '10px 14px', background: '#fef3c7', borderRadius: 8, fontSize: 13, color: '#92400e',
+                  display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+                }}>
+                  <span>
+                    ⚠️ {isAr
+                      ? 'لا توجد أهداف نشطة لهذا العميل بعد — أضف هدفاً هنا مباشرة.'
+                      : 'No active goals for this client yet — add one right here.'}
+                  </span>
+                  <AddNewButton isAr={isAr} label={isAr ? 'إضافة هدف جديد' : 'Add new goal'} onClick={() => setQuick('goal')} />
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -488,6 +478,7 @@ export default function NewProjectPage() {
                       </button>
                     );
                   })}
+                  <AddNewButton isAr={isAr} label={isAr ? 'هدف جديد' : 'New goal'} onClick={() => setQuick('goal')} />
                 </div>
               )}
               {errors.goals && <p style={{ color: '#dc2626', fontSize: 12, margin: '4px 0 0' }}>{errors.goals}</p>}
@@ -574,13 +565,23 @@ export default function NewProjectPage() {
             </FL>
             <FL label={isAr ? 'الراعي' : 'Sponsor'}>
               <select style={inp(false)} value={form.sponsorStakeholderId}
-                onChange={e => setForm({ ...form, sponsorStakeholderId: e.target.value })}>
-                <option value="">{isAr ? '— اختر الراعي —' : '— Select sponsor —'}</option>
+                onChange={e => {
+                  if (e.target.value === ADD_NEW) { setQuick('sponsor'); return; }
+                  setForm({ ...form, sponsorStakeholderId: e.target.value });
+                }}>
+                <option value="">
+                  {form.clientId
+                    ? (isAr ? '— اختر الراعي —' : '— Select sponsor —')
+                    : (isAr ? '— اختر العميل أولاً —' : '— Select a client first —')}
+                </option>
                 {stakeholders.map(s => (
                   <option key={s.id} value={s.id}>
                     {s.name}{s.isDecisionMaker ? ' ⭐' : ''}
                   </option>
                 ))}
+                {form.clientId && (
+                  <AddNewOption isAr={isAr} label={isAr ? 'إضافة راعٍ جديد…' : 'Add new sponsor…'} />
+                )}
               </select>
             </FL>
           </div>
@@ -605,17 +606,59 @@ export default function NewProjectPage() {
         )}
 
         {/* Actions */}
-        <div style={{ display: 'flex', gap: 12, paddingTop: 4 }}>
+        <div style={{ display: 'flex', gap: 12, paddingTop: 4, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" disabled={saving} style={{ ...btnPri, opacity: saving ? 0.6 : 1 }}>
             {saving
               ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...')
               : (isAr ? '✓ إنشاء المشروع' : '✓ Create Project')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={() => router.push('/projects')} style={btnSec}>
             {isAr ? 'إلغاء' : 'Cancel'}
           </button>
         </div>
       </form>
+
+      {quick === 'client' && (
+        <QuickClientModal
+          onClose={() => setQuick(null)}
+          onCreated={(id, list) => {
+            setClients(list.filter(c => c.status === 'active' || c.status === 'draft'));
+            setForm(f => ({ ...f, clientId: id, linkedGoalIds: [], sponsorStakeholderId: '' }));
+            setErrors(e => ({ ...e, clientId: '' }));
+            setQuick(null);
+          }}
+        />
+      )}
+      {quick === 'goal' && form.clientId && (
+        <QuickGoalModal
+          clientId={form.clientId}
+          clientName={getName(clients.find(c => c.id === form.clientId)?.name, isAr)}
+          stakeholders={stakeholders}
+          onStakeholdersChange={setStakeholders}
+          onClose={() => setQuick(null)}
+          onCreated={(id, list) => {
+            setGoals(list.filter(g => g.status === 'active'));
+            setForm(f => ({ ...f, linkedGoalIds: [...f.linkedGoalIds, id] }));
+            setErrors(e => ({ ...e, goals: '' }));
+            setQuick(null);
+          }}
+        />
+      )}
+      {quick === 'sponsor' && form.clientId && (
+        <QuickStakeholderModal
+          clientId={form.clientId}
+          clientName={getName(clients.find(c => c.id === form.clientId)?.name, isAr)}
+          initialType="sponsor"
+          title={isAr ? 'راعي المشروع — صاحب مصلحة جديد' : 'Project sponsor — new stakeholder'}
+          onClose={() => setQuick(null)}
+          onCreated={(id, list) => {
+            setStakeholders(list);
+            setForm(f => ({ ...f, sponsorStakeholderId: id }));
+            setQuick(null);
+          }}
+        />
+      )}
     </div>
   );
 }
