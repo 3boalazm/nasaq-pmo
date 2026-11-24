@@ -1,5 +1,5 @@
-# منصة PMO — تنفيذ الاستراتيجية
-## PMO Strategy Execution Platform
+# نسق PMO — إدارة المحافظ وتنفيذ الاستراتيجية
+## Nasaq PMO
 
 > **Stack:** Next.js 14 · Firebase · Tailwind CSS · TypeScript · Vercel  
 > **Compliance:** TOGAF ADM · NORA 2.0 · PDPL · NCA-ECC · NDMO

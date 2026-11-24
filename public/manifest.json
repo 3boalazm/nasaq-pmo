@@ -1,7 +1,7 @@
 {
-  "name": "منصة تنفيذ الاستراتيجية | PMO Strategy Execution",
-  "short_name": "PMO Platform",
-  "description": "Enterprise PMO & Strategy-to-Execution Platform",
+  "name": "نسق PMO | Nasaq PMO",
+  "short_name": "نسق PMO",
+  "description": "Nasaq PMO: portfolio, strategy and governance, linked to Nasaq AI execution",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#0f1f3d",
@@ -10,7 +10,10 @@
   "lang": "ar",
   "dir": "rtl",
   "scope": "/",
-  "categories": ["business", "productivity"],
+  "categories": [
+    "business",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect width='192' height='192' rx='32' fill='%230f1f3d'/><path d='M96 36L44 116h46v40l58-80h-46V36z' fill='%23c9983a'/></svg>",

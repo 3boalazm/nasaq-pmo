@@ -2,7 +2,7 @@
   "name": "pmo-strategy-execution-platform",
   "version": "0.1.0",
   "private": true,
-  "description": "Enterprise PMO & Strategy Execution Platform — TOGAF · NORA · Saudi Digital Governance",
+  "description": "Nasaq PMO (نسق PMO) — portfolio, strategy and governance, linked to Nasaq AI execution",
   "author": "Ahmed Bedeer <ahmed@bedeer.dev>",
   "scripts": {
     "dev": "next dev",

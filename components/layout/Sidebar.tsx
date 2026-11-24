@@ -350,7 +350,7 @@ export default function Sidebar({ locale: localeProp, collapsed = false, onColla
                 fontFamily: 'var(--font-display-ar)',
                 whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               }}>
-                {isAr ? 'منصة تنفيذ PMO' : 'PMO Platform'}
+                {isAr ? 'نسق PMO' : 'Nasaq PMO'}
               </div>
               <div style={{ fontSize: 10, color: 'var(--gold)', marginTop: 2, letterSpacing: '.05em', fontWeight: 600 }}>
                 {isAr ? 'من الهدف إلى الأثر' : 'STRATEGY TO IMPACT'}

@@ -42,6 +42,7 @@ import { db } from '@/lib/firebase/config';
 import { COLLECTIONS } from '@/lib/types';
 import { CLIENT_ENGAGEMENT_CHECKLIST } from '@/lib/services/engagementService';
 import OrganizationContextCard from '@/components/projects/OrganizationContextCard';
+import NasaqExecutionCard from '@/components/projects/NasaqExecutionCard';
 import ProjectClassificationBadge from '@/components/projects/ProjectClassificationBadge';
 import type {
   Project, Client, ClientGoal, Stakeholder,
@@ -905,6 +906,14 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
           userId={userId}
           lang={lang === 'ar' ? 'ar' : 'en'}
           onUpdate={onUpdate}
+        />
+
+        {/* Execution in نسق (the AI engine) */}
+        <NasaqExecutionCard
+          projectId={project.id}
+          projectName={getName(project.name, isAr)}
+          projectGoal={getName(project.description, isAr)}
+          isAr={isAr}
         />
       </div>
 

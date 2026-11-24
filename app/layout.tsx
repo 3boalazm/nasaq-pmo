@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import AppProviders from './providers';
 import '@/styles/globals.css';
-import '@/styles/nilebed.css';
 
 // All pages in this app require authentication and live Firebase data.
 // force-dynamic prevents Next.js from attempting static prerender at build time,
@@ -9,13 +8,10 @@ import '@/styles/nilebed.css';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: { default: 'Nile Bed | Industrial Spring Manufacturing', template: '%s | Nile Bed' },
-  description: 'Spring solutions for mattress and furniture manufacturers in Egypt and international markets. Explore the Nile Bed catalog and discuss your production requirements.',
-  keywords: ['mattress spring manufacturer Egypt', 'furniture springs', 'مصنع سوست مراتب', 'Nile Bed'],
-  alternates: { canonical: '/' },
-  openGraph: { title: 'Nile Bed | Spring Manufacturing', description: 'Industrial spring solutions for mattress and furniture manufacturers.', type: 'website' },
+  title: { default: 'نسق PMO | إدارة المحافظ وتنفيذ الاستراتيجية', template: '%s | نسق PMO' },
+  description: 'نسق PMO: الأهداف الاستراتيجية والمحافظ والمشاريع والمخاطر والحوكمة، مربوطة بتنفيذ وكلاء نسق.',
   manifest: '/manifest.json',
-  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'منصة PMO' },
+  appleWebApp: { capable: true, statusBarStyle: 'default', title: 'نسق PMO' },
   formatDetection: { telephone: false },
 };
 
