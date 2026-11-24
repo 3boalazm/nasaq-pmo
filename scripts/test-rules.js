@@ -1,0 +1,96 @@
+// Evaluate firestore.rules against test cases with the Firebase Rules API
+// (projects.test): nothing is released, no data is read or written.
+// Usage: npm run test:rules   (needs: firebase login)
+// Optional: node scripts/test-rules.js [repo dir] [rules file]
+const path = require("path");
+const fs = require("fs");
+const repo = process.argv[2] || path.join(__dirname, "..");
+const ft = (m) => require(path.join(repo, "node_modules", "firebase-tools", "lib", m));
+const { requireAuth } = ft("requireAuth");
+const { Client } = ft("apiv2");
+
+const PROJECT = "zadullashr";
+const DB = "/databases/(default)/documents";
+const rules = fs.readFileSync(process.argv[3] || path.join(repo, "firestore.rules"), "utf8");
+
+const doc = (p) => `${DB}/${p}`;
+// get()/exists() mocks: path -> data (or null = missing)
+function mocks(docs) {
+  const out = [];
+  for (const [p, data] of Object.entries(docs)) {
+    const full = doc(p);
+    out.push({ function: "exists", args: [{ exactValue: full }], result: { value: data !== null } });
+    if (data !== null) out.push({ function: "get", args: [{ exactValue: full }], result: { value: { data } } });
+  }
+  return out;
+}
+const me = (uid, email) => ({ uid, token: { email, email_verified: false } });
+const profile = (o) => Object.assign({ id: "u1", email: "a@x.com", orgId: "org1", role: "consultant", isActive: true, displayName: "A" }, o);
+
+const cases = [
+  // ---- create (bootstrap)
+  ["no invite: self-create as platform_admin", "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u1"),
+    resource: { data: profile({ role: "platform_admin" }) } }, { "userSetupTokens/a@x.com": null, "users/u1": null }],
+  ["no invite: self-create as consultant", "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u1"),
+    resource: { data: profile({}) } }, { "userSetupTokens/a@x.com": null, "users/u1": null }],
+  ["invite org_admin@org1: create exactly that", "ALLOW", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u1"),
+    resource: { data: profile({ role: "org_admin" }) } }, { "userSetupTokens/a@x.com": { email: "a@x.com", orgId: "org1", role: "org_admin" }, "users/u1": null }],
+  ["invite consultant: create as platform_admin", "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u1"),
+    resource: { data: profile({ role: "platform_admin" }) } }, { "userSetupTokens/a@x.com": { email: "a@x.com", orgId: "org1", role: "consultant" }, "users/u1": null }],
+  ["invite org1: create in org2", "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u1"),
+    resource: { data: profile({ orgId: "org2" }) } }, { "userSetupTokens/a@x.com": { email: "a@x.com", orgId: "org1", role: "consultant" }, "users/u1": null }],
+  ["create someone else's profile", "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc("users/u2"),
+    resource: { data: profile({ id: "u2" }) } }, { "userSetupTokens/a@x.com": { email: "a@x.com", orgId: "org1", role: "consultant" }, "users/u1": null }],
+  // ---- update (self-promotion)
+  ["active consultant: promote self to platform_admin", "DENY", { auth: me("u1", "a@x.com"), method: "update", path: doc("users/u1"),
+    resource: { data: profile({ role: "platform_admin" }) } }, { "users/u1": profile({}) }, profile({})],
+  ["active consultant: edit own name", "ALLOW", { auth: me("u1", "a@x.com"), method: "update", path: doc("users/u1"),
+    resource: { data: profile({ displayName: "B" }) } }, { "users/u1": profile({}) }, profile({})],
+  ["active consultant: move self to org2", "DENY", { auth: me("u1", "a@x.com"), method: "update", path: doc("users/u1"),
+    resource: { data: profile({ orgId: "org2" }) } }, { "users/u1": profile({}) }, profile({})],
+  ["org_admin: change role of own-org user", "ALLOW", { auth: me("adm", "adm@x.com"), method: "update", path: doc("users/u1"),
+    resource: { data: profile({ role: "project_manager" }) } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }, profile({})],
+  ["org_admin: mint a platform_admin", "DENY", { auth: me("adm", "adm@x.com"), method: "update", path: doc("users/u1"),
+    resource: { data: profile({ role: "platform_admin" }) } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }, profile({})],
+  ["org_admin: edit a user of another org", "DENY", { auth: me("adm", "adm@x.com"), method: "update", path: doc("users/u9"),
+    resource: { data: profile({ id: "u9", orgId: "org2", displayName: "Z" }) } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }, profile({ id: "u9", orgId: "org2" })],
+  // ---- read
+  ["org_admin: read user of another org", "DENY", { auth: me("adm", "adm@x.com"), method: "get", path: doc("users/u9") },
+    { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }, profile({ id: "u9", orgId: "org2" })],
+  ["org_admin: read user of own org", "ALLOW", { auth: me("adm", "adm@x.com"), method: "get", path: doc("users/u1") },
+    { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }, profile({})],
+  // ---- invites
+  ["org_admin: invite a platform_admin", "DENY", { auth: me("adm", "adm@x.com"), method: "create", path: doc("userSetupTokens/n@x.com"),
+    resource: { data: { email: "n@x.com", orgId: "org1", role: "platform_admin" } } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }],
+  ["org_admin: invite into another org", "DENY", { auth: me("adm", "adm@x.com"), method: "create", path: doc("userSetupTokens/n@x.com"),
+    resource: { data: { email: "n@x.com", orgId: "org2", role: "consultant" } } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }],
+  ["org_admin: invite a consultant to own org", "ALLOW", { auth: me("adm", "adm@x.com"), method: "create", path: doc("userSetupTokens/n@x.com"),
+    resource: { data: { email: "n@x.com", orgId: "org1", role: "consultant" } } }, { "users/adm": profile({ id: "adm", email: "adm@x.com", role: "org_admin" }) }],
+  ["invited user consumes own token after profile exists", "ALLOW", { auth: me("u1", "a@x.com"), method: "delete", path: doc("userSetupTokens/a@x.com") },
+    { "users/u1": profile({}) }, { email: "a@x.com", orgId: "org1", role: "consultant" }],
+];
+
+(async () => {
+  const acct = ft("auth").getGlobalDefaultAccount();
+  await requireAuth({ project: PROJECT, user: acct.user, tokens: acct.tokens });
+  const client = new Client({ urlPrefix: "https://firebaserules.googleapis.com", apiVersion: "v1" });
+  const testCases = cases.map(([, expectation, request, docs, existing]) => {
+    const tc = { expectation, request: { ...request, time: new Date().toISOString() }, functionMocks: mocks(docs) };
+    if (existing) tc.resource = { data: existing };
+    return tc;
+  });
+  const res = await client.post(`/projects/${PROJECT}:test`, {
+    source: { files: [{ name: "firestore.rules", content: rules }] },
+    testSuite: { testCases },
+  });
+  const results = res.body.testResults || [];
+  let failed = 0;
+  results.forEach((r, i) => {
+    const ok = r.state === "SUCCESS";
+    if (!ok) failed++;
+    console.log(`${ok ? "PASS" : "FAIL"}  ${cases[i][1].padEnd(5)}  ${cases[i][0]}${ok ? "" : "  -> " + JSON.stringify(r.debugMessages || r.errorPosition || r)}`);
+  });
+  if (res.body.issues) console.log("issues:", JSON.stringify(res.body.issues).slice(0, 600));
+  console.log(`${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error("ERR", e.message, e.context && JSON.stringify(e.context.body).slice(0, 800)); process.exit(2); });

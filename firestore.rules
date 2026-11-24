@@ -61,15 +61,50 @@ service cloud.firestore {
 
     // ─── User Profiles ────────────────────────────────────────────────────────
 
+    // A profile's role and org come from an admin's invite, never from the
+    // user: before this, any signed-in account could create (or edit) its own
+    // profile with role platform_admin and any orgId.
+    //
+    // First admin of a new project: in the Firebase console, add a document
+    // userSetupTokens/{their email} with { email, orgId, role: "org_admin" },
+    // then sign in and complete /admin/setup.
+    function inviteFor(email) {
+      return get(/databases/$(database)/documents/userSetupTokens/$(email));
+    }
+    function hasInvite() {
+      return isAuth() && request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/userSetupTokens/$(request.auth.token.email));
+    }
+    function profileMatchesInvite() {
+      let invite = inviteFor(request.auth.token.email).data;
+      return request.resource.data.role == invite.role &&
+             request.resource.data.orgId == invite.orgId &&
+             request.resource.data.email == request.auth.token.email;
+    }
+    // Fields only an admin may change on a profile
+    function touchesProtectedFields() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['role', 'orgId', 'isActive', 'email', 'id']);
+    }
+
     match /users/{userId} {
-      // Own profile always readable; admins can list all org users
+      // Own profile; admins read the profiles of their own org (platform admins: all)
       allow read: if isActiveUser() &&
-        (request.auth.uid == userId || isAdminRole());
-      // First-time bootstrap: the user creates their own document
-      allow create: if isAuth() && request.auth.uid == userId;
-      // Self-edit or admin edit
-      allow update: if isActiveUser() &&
-        (request.auth.uid == userId || isAdminRole());
+        (request.auth.uid == userId || isPlatformAdmin() ||
+         (isAdminRole() && resource.data.orgId == userOrgId()));
+      // First-time bootstrap: only with an invite, and exactly as invited
+      allow create: if isAuth() && request.auth.uid == userId &&
+        hasInvite() && profileMatchesInvite();
+      allow update: if isActiveUser() && (
+        isPlatformAdmin() ||
+        // org admins manage their own org, and cannot mint platform admins
+        (isAdminRole() &&
+         resource.data.orgId == userOrgId() &&
+         request.resource.data.orgId == userOrgId() &&
+         request.resource.data.role != 'platform_admin') ||
+        // everyone edits their own name, locale, preferences - not role/org/status
+        (request.auth.uid == userId && !touchesProtectedFields())
+      );
       allow delete: if isPlatformAdmin();
     }
 
@@ -78,8 +113,15 @@ service cloud.firestore {
     match /userSetupTokens/{email} {
       // Invited user reads their own token
       allow read: if isAuth() && request.auth.token.email == email;
-      // Admins create/update/delete tokens
-      allow create, update, delete: if isAdminRole();
+      // Admins invite into their own org; only platform admins grant platform_admin
+      allow create, update: if isPlatformAdmin() ||
+        (isAdminRole() &&
+         request.resource.data.orgId == userOrgId() &&
+         request.resource.data.role != 'platform_admin');
+      // Admins revoke; the invited user consumes it once their profile exists
+      allow delete: if isAdminRole() ||
+        (isAuth() && request.auth.token.email == email &&
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)));
     }
 
     match /invitedUsers/{docId} {

@@ -10,7 +10,8 @@ import { doc, getDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
 import type { UserRole } from '@/lib/types';
 
-const ORG_ID_DEFAULT = 'pmo-platform-27233';
+// Filled from the invitation (userSetupTokens/{email}); empty until it loads.
+const ORG_ID_DEFAULT = '';
 
 const ROLES: { value: UserRole; ar: string; en: string }[] = [
   { value: 'org_admin',      ar: 'مدير النظام',    en: 'Org Admin' },
@@ -85,6 +86,14 @@ export default function AdminSetupPage() {
   const isAr = form.locale === 'ar';
 
   async function handleSubmit() {
+    // Role and organisation come from an admin's invite (the Firestore rules
+    // reject anything else), so there is nothing to submit without one.
+    if (!hasToken) {
+      setError(isAr
+        ? 'محتاج دعوة من مدير النظام قبل ما تكمّل. اطلب منه يدعوك بنفس الإيميل ده.'
+        : 'You need an invitation from an administrator first. Ask them to invite this email.');
+      return;
+    }
     if (!form.displayName.trim()) {
       setError(isAr ? 'الاسم بالعربي مطلوب' : 'Arabic name is required');
       return;
@@ -226,14 +235,14 @@ export default function AdminSetupPage() {
                   <input
                     dir="ltr"
                     value={form.orgId}
-                    onChange={e => setForm(f => ({ ...f, orgId: e.target.value }))}
-                    placeholder="pmo-platform-27233"
-                    style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 13 }}
+                    readOnly
+                    aria-readonly="true"
+                    style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 13, background: '#f8fafc', color: '#475569' }}
                   />
                   <p style={{ margin: '4px 0 0', fontSize: 11, color: '#94a3b8' }}>
                     {isAr
-                      ? 'القيمة الافتراضية من Firebase — يمكن تغييرها إذا أردت'
-                      : 'Default from your Firebase project — change only if needed'}
+                      ? 'محددة من الدعوة اللي وصلتك'
+                      : 'Set by your invitation'}
                   </p>
                 </div>
 
@@ -244,15 +253,22 @@ export default function AdminSetupPage() {
                   </label>
                   <select
                     value={form.role}
-                    onChange={e => setForm(f => ({ ...f, role: e.target.value as UserRole }))}
-                    style={{ ...inputStyle, cursor: 'pointer' }}
+                    disabled
+                    aria-describedby="role-from-invite"
+                    style={{ ...inputStyle, background: '#f8fafc', color: '#475569' }}
                   >
                     {ROLES.map(r => (
                       <option key={r.value} value={r.value}>
                         {isAr ? r.ar : r.en}
                       </option>
                     ))}
+                    {!ROLES.some(r => r.value === form.role) && (
+                      <option value={form.role}>{form.role}</option>
+                    )}
                   </select>
+                  <p id="role-from-invite" style={{ margin: '4px 0 0', fontSize: 11, color: '#94a3b8' }}>
+                    {isAr ? 'الدور بيحدده مدير النظام في الدعوة' : 'Your role is set by the administrator in the invitation'}
+                  </p>
                 </div>
 
                 {/* Error */}
