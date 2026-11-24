@@ -62,7 +62,8 @@ export async function buildBrief(db: Firestore, orgId: string, projectId: string
     rag: p.ragStatus || '', start: day(p.startDate), end: day(p.endDate),
     budget, actual_cost: actual,
     sponsor: sponsor?.exists ? txt(sponsor.data()?.name) : '',
-    manager: manager?.exists ? txt(manager.data()?.displayName) : '',
+    // projectManagerId holds a user id or, as the project page shows it, the manager's name
+    manager: manager?.exists ? txt(manager.data()?.displayName) : String(p.projectManagerId || '').slice(0, 120),
     url: `${appUrl}/projects/${projectId}`,
     goals: goals.filter((g) => g?.exists).map((g) => ({
       name: txt(g!.data()?.name), kpi: txt(g!.data()?.kpiName) })),
