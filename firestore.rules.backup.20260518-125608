@@ -1,0 +1,206 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    // Authenticated user with a valid session
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    // Check if the user's profile sets a specific org
+    function isInOrg(orgId) {
+      return isAuth() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgId == orgId;
+    }
+
+    // Check role from user profile
+    function hasRole(orgId, role) {
+      return isInOrg(orgId) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+    }
+
+    // PMO Director or Org Admin
+    function isPmoOrAdmin(orgId) {
+      return isInOrg(orgId) && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'pmo_director' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'org_admin'
+      );
+    }
+
+    // org_admin or platform_admin (for user management)
+    function isAdminOrPlatformAdmin() {
+      let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return isAuth() && (role == 'org_admin' || role == 'platform_admin');
+    }
+
+    // Internal staff (not client-side roles)
+    function isInternalStaff(orgId) {
+      let role = get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return isInOrg(orgId) && (
+        role == 'pmo_director' ||
+        role == 'org_admin' ||
+        role == 'consultant' ||
+        role == 'project_manager' ||
+        role == 'team_member' ||
+        role == 'project_sponsor'
+      );
+    }
+
+    // â”€â”€â”€ User Profiles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    match /users/{userId} {
+      // Own read always allowed; org_admin/platform_admin can list all org users
+      allow read: if isAuth() && (
+        request.auth.uid == userId ||
+        isAdminOrPlatformAdmin()
+      );
+      // Only the user creates their own profile (first-run bootstrap)
+      allow create: if isAuth() && request.auth.uid == userId;
+      // User can update own profile; org_admin can update role/isActive for same-org users
+      allow update: if isAuth() && (
+        request.auth.uid == userId ||
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'platform_admin') ||
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'org_admin' &&
+         resource.data.orgId == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgId)
+      );
+    }
+
+    // â”€â”€â”€ Organization root â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    match /organizations/{orgId} {
+      allow read: if isInOrg(orgId);
+
+      // â”€â”€ Existing Collections (preserved) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+      match /objectives/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+      }
+
+      match /initiatives/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+      }
+
+      match /projects/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isInternalStaff(orgId);
+        allow update: if isInternalStaff(orgId);
+        allow delete: if isPmoOrAdmin(orgId);
+      }
+
+      match /risks/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isInternalStaff(orgId);
+        allow update: if isInternalStaff(orgId);
+        allow delete: if isPmoOrAdmin(orgId);
+      }
+
+      match /benefits/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isInternalStaff(orgId);
+      }
+
+      match /governanceGates/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isPmoOrAdmin(orgId);
+      }
+
+      match /decisions/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isInternalStaff(orgId);
+        allow update: if isInternalStaff(orgId);
+        allow delete: if isPmoOrAdmin(orgId);
+      }
+
+      match /lessonsLearned/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isInternalStaff(orgId);
+      }
+
+      match /resources/{docId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isPmoOrAdmin(orgId);
+      }
+
+      match /auditLogs/{docId} {
+        // Audit logs: read only for PMO/Admin, write only via backend (blocked here)
+        allow read:   if isPmoOrAdmin(orgId);
+        allow write:  if false;
+      }
+
+      // â”€â”€ Package 1 â€” New Collections â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+      // Clients: internal staff can read/write; client-side roles can read their own
+      match /clients/{clientId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+        allow update: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+        allow delete: if isPmoOrAdmin(orgId);
+
+        // Stakeholders: internal staff manage; clients can read
+        match /stakeholders/{stakeholderId} {
+          allow read:   if isInOrg(orgId);
+          allow create: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+          allow update: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+          allow delete: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+        }
+
+        // Goals: internal staff manage; clients can read
+        match /goals/{goalId} {
+          allow read:   if isInOrg(orgId);
+          allow create: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant');
+          allow update: if isPmoOrAdmin(orgId) || hasRole(orgId, 'consultant') || hasRole(orgId, 'project_manager');
+          allow delete: if isPmoOrAdmin(orgId);
+        }
+      }
+
+      // Project Requests: consultant/client can create; PMO approves
+      match /projectRequests/{requestId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isInOrg(orgId); // any authenticated org member can submit
+        allow update: if isInOrg(orgId) && (
+          // submitter can update their own drafts
+          resource.data.createdBy == request.auth.uid ||
+          // PMO can approve/reject/defer
+          isPmoOrAdmin(orgId)
+        );
+        allow delete: if isPmoOrAdmin(orgId);
+      }
+
+      // Charters: PM creates; PMO Director and client approve
+      match /charters/{charterId} {
+        allow read:   if isInOrg(orgId);
+        allow create: if isPmoOrAdmin(orgId) || hasRole(orgId, 'project_manager') || hasRole(orgId, 'consultant');
+        allow update: if isInOrg(orgId); // approval can come from client side
+        allow delete: if isPmoOrAdmin(orgId);
+      }
+
+      // â”€â”€ Members directory (slim user cards for admin listing) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // Admin-writable, all org members can read.
+      match /members/{memberId} {
+        allow read:   if isInOrg(orgId);
+        allow write:  if isPmoOrAdmin(orgId);
+      }
+    }
+
+    // â”€â”€â”€ User Setup Tokens (pending invitations) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    // Document ID = invitee email. Created by admin; consumed on first login.
+
+    match /userSetupTokens/{email} {
+      // Invited user can read their own token (matched by email)
+      allow read: if isAuth() && request.auth.token.email == email;
+      // Admin / PMO director can create or update tokens
+      allow write: if isAuth()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+            in ['org_admin', 'platform_admin', 'pmo_director'];
+      // Invited user can delete (consume) their own token on login
+      allow delete: if isAuth() && request.auth.token.email == email;
+    }
+  }
+}
+

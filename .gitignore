@@ -1,0 +1,43 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+/build
+
+# env
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# PWA generated
+/public/sw.js
+/public/workbox-*.js
+/public/sw.js.map
+
+.vercel
+
+service-account.local.json
+
+add-test-users.mjs
+
+service-account.local.json
+
+add-test-users.mjs

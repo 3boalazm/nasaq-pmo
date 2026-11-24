@@ -1,0 +1,41 @@
+rules_version = '2';
+/**
+ * Firebase Storage Rules — PMO Strategy Execution Platform
+ *
+ * MVP Security Model:
+ * - Any authenticated user can read/write within /organizations/
+ * - File size capped at 50 MB
+ * - Only images and PDFs accepted
+ *
+ * TODO (Production): Implement Firebase Custom Claims to enforce orgId and role
+ * at the token level.
+ *
+ * Steps to implement custom claims (via Cloud Functions):
+ *   1. onCreate trigger sets auth.token.orgId and auth.token.role from Firestore profile
+ *   2. Replace `request.auth != null` below with:
+ *      `request.auth.token.orgId == orgId && request.auth.token.role in ['pmo_director',...]`
+ *   3. Run `firebase deploy --only functions` and re-login all existing users
+ *
+ * WHY NOT FIRESTORE READS IN STORAGE RULES?
+ * Storage rules do not support firestore.get() like Firestore rules do.
+ * Custom claims are the correct pattern for role-based storage access.
+ */
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Organization documents and attachments
+    match /organizations/{orgId}/{allPaths=**} {
+      allow read:  if request.auth != null;
+      allow write: if request.auth != null
+        && request.resource.size <= 50 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|jpg|gif|webp)|application/pdf');
+    }
+
+    // Public assets (logos, etc.) — read-only for everyone
+    match /public/{allPaths=**} {
+      allow read:  if true;
+      allow write: if false;
+    }
+  }
+}

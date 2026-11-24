@@ -1,0 +1,526 @@
+"use client";
+/**
+ * app/projects/import/confirm/page.tsx
+ *
+ * Sprint 3A-6 — Portfolio Import Confirmation UI Shell
+ *
+ * SHELL ONLY:
+ *   - No Firestore writes
+ *   - No commit implementation
+ *   - No CSV / Excel parsing
+ *   - No file upload
+ *   - Checklist is interactive; Commit button is always disabled
+ *
+ * @see docs/sprint-3a-6-portfolio-import-confirmation-ui.md
+ */
+
+import { useState } from "react";
+import type { CSSProperties } from "react";
+import Link from "next/link";
+import PortfolioImportStepNav from "@/components/projects/import/PortfolioImportStepNav";
+
+// ─────────────────────────────────────────────────────────────────
+// Style tokens
+// ─────────────────────────────────────────────────────────────────
+
+const C = {
+  primary:      "#3c3489",
+  primaryLight: "#ede9fe",
+  accent:       "#c9983a",
+  accentLight:  "#fef9eb",
+  pageBg:       "#f3f2fb",
+  card:         "#ffffff",
+  border:       "#e5e7eb",
+  textMain:     "#1e1b4b",
+  textMuted:    "#6b7280",
+  valid:        "#15803d",
+  validBg:      "#f0fdf4",
+  validBorder:  "#86efac",
+  warning:      "#92400e",
+  warningBg:    "#fffbeb",
+  warningBorder:"#fcd34d",
+  error:        "#be123c",
+  errorBg:      "#fff1f2",
+  errorBorder:  "#fda4af",
+  danger:       "#b91c1c",
+} as const;
+// ─────────────────────────────────────────────────────────────────
+// Mock import session summary
+// ─────────────────────────────────────────────────────────────────
+
+const MOCK_SUMMARY = {
+  totalRows:    5,
+  validRows:    3,
+  warningRows:  1,
+  errorRows:    1,
+  issuesCount:  4,
+  sourceType:   "csv" as const,
+  entityType:   "portfolio_project" as const,
+  mappedFields: 9,
+  sessionId:    "imp-demo-001",
+  createdAt:    "2024-05-15T10:30:00.000Z",
+};
+
+// ─────────────────────────────────────────────────────────────────
+// Summary cards
+// ─────────────────────────────────────────────────────────────────
+
+function SessionSummaryCards() {
+  const cards = [
+    { label: "Total Rows",    value: MOCK_SUMMARY.totalRows,    bg: C.primaryLight, color: C.primary,  border: "#c4b5fd" },
+    { label: "Valid",         value: MOCK_SUMMARY.validRows,    bg: C.validBg,      color: C.valid,    border: C.validBorder   },
+    { label: "Warnings",      value: MOCK_SUMMARY.warningRows,  bg: C.warningBg,    color: C.warning,  border: C.warningBorder  },
+    { label: "Errors",        value: MOCK_SUMMARY.errorRows,    bg: C.errorBg,      color: C.error,    border: C.errorBorder    },
+    { label: "Issues",        value: MOCK_SUMMARY.issuesCount,  bg: "#f0f9ff",      color: "#0369a1",  border: "#7dd3fc" },
+  ];
+
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 12 }}>
+      {cards.map((c) => (
+        <div
+          key={c.label}
+          style={{ background: c.bg, border: `1px solid ${c.border}`, borderRadius: 10, padding: "14px 10px", textAlign: "center" }}
+        >
+          <div style={{ fontSize: 28, fontWeight: 800, color: c.color, lineHeight: 1 }}>{c.value}</div>
+          <div style={{ fontSize: 11, color: c.color, marginTop: 6, fontWeight: 600, opacity: 0.85 }}>{c.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Session metadata strip
+// ─────────────────────────────────────────────────────────────────
+
+function SessionMetaStrip() {
+  const items = [
+    { label: "Session ID",     value: MOCK_SUMMARY.sessionId                },
+    { label: "Source",         value: MOCK_SUMMARY.sourceType.toUpperCase() },
+    { label: "Entity Type",    value: MOCK_SUMMARY.entityType               },
+    { label: "Mapped Fields",  value: String(MOCK_SUMMARY.mappedFields)     },
+    { label: "Created",        value: MOCK_SUMMARY.createdAt.slice(0, 10)   },
+  ];
+
+  return (
+    <div style={{
+      display: "flex", flexWrap: "wrap", gap: 0,
+      background: "#fafafa", border: `1px solid ${C.border}`,
+      borderRadius: 8, overflow: "hidden",
+    }}>
+      {items.map((item, i) => (
+        <div
+          key={item.label}
+          style={{
+            flex: "1 1 auto",
+            padding: "10px 16px",
+            borderRight: i < items.length - 1 ? `1px solid ${C.border}` : "none",
+          }}
+        >
+          <div style={{ fontSize: 10, color: C.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 4 }}>
+            {item.label}
+          </div>
+          <code style={{ fontSize: 12, color: C.primary, fontWeight: 600 }}>{item.value}</code>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Safety checklist
+// ─────────────────────────────────────────────────────────────────
+
+type RiskLevel = "high" | "medium" | "low";
+
+interface ChecklistItem {
+  id:       string;
+  label:    string;
+  labelAr:  string;
+  detail:   string;
+  risk:     RiskLevel;
+  required: boolean;
+}
+
+const CHECKLIST_ITEMS: ChecklistItem[] = [
+  {
+    id:      "rows_reviewed",
+    label:   "All rows have been reviewed",
+    labelAr: "تمت مراجعة جميع الصفوف",
+    detail:  "Confirm you have reviewed the preview table and understand which rows are valid, warned, or have errors.",
+    risk:    "high",
+    required: true,
+  },
+  {
+    id:      "errors_resolved",
+    label:   "Errors acknowledged or resolved",
+    labelAr: "تمت معالجة الأخطاء أو الإقرار بها",
+    detail:  `${MOCK_SUMMARY.errorRows} row(s) have errors. Either fix the source data and re-import, or acknowledge that errored rows will be skipped on commit.`,
+    risk:    "high",
+    required: true,
+  },
+  {
+    id:      "departments_checked",
+    label:   "Owner departments verified",
+    labelAr: "تم التحقق من الأقسام المالكة",
+    detail:  "Each ownerDepartment value matches an existing department in your organization. No new departments will be created automatically.",
+    risk:    "medium",
+    required: true,
+  },
+  {
+    id:      "classification_confirmed",
+    label:   "Project classification confirmed as portfolio_project",
+    labelAr: "تم تأكيد تصنيف المشاريع كـ portfolio_project",
+    detail:  "All imported records will be created as portfolio_project entities. They are separate from the platform implementation (client_engagement) and will not affect it.",
+    risk:    "high",
+    required: true,
+  },
+  {
+    id:      "no_client_engagement",
+    label:   "No client_engagement records will be created",
+    labelAr: "لن يتم إنشاء سجلات client_engagement",
+    detail:  "The import write path creates portfolio_project only. The PMO platform implementation engagement remains unaffected and isolated.",
+    risk:    "high",
+    required: true,
+  },
+];
+
+const RISK_BADGE: Record<RiskLevel, { bg: string; color: string; label: string }> = {
+  high:   { bg: C.errorBg,   color: C.error,   label: "HIGH"   },
+  medium: { bg: C.warningBg, color: C.warning,  label: "MED"    },
+  low:    { bg: C.validBg,   color: C.valid,    label: "LOW"    },
+};
+
+function ChecklistRow({
+  item,
+  checked,
+  onToggle,
+}: {
+  item:     ChecklistItem;
+  checked:  boolean;
+  onToggle: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const risk = RISK_BADGE[item.risk];
+
+  return (
+    <div style={{
+      border:       `1px solid ${checked ? C.validBorder : C.border}`,
+      borderLeft:   `4px solid ${checked ? C.valid : item.risk === "high" ? C.error : C.accent}`,
+      borderRadius: 8,
+      background:   checked ? C.validBg : C.card,
+      overflow:     "hidden",
+      transition:   "border-color 0.15s ease, background 0.15s ease",
+    }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 14, padding: "14px 18px", cursor: "pointer" }}>
+
+        {/* Checkbox */}
+        <div style={{ paddingTop: 2, flexShrink: 0 }}>
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={onToggle}
+            style={{ width: 18, height: 18, cursor: "pointer", accentColor: C.primary }}
+          />
+        </div>
+
+        {/* Label block */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+            <span style={{
+              fontSize: 13,
+              fontWeight: 700,
+              color: checked ? C.valid : C.textMain,
+              textDecoration: checked ? "none" : "none",
+            }}>
+              {item.label}
+            </span>
+            {item.required && (
+              <span style={{ fontSize: 9, fontWeight: 800, color: C.error, letterSpacing: "0.06em" }}>REQUIRED</span>
+            )}
+            <span style={{ background: risk.bg, color: risk.color, borderRadius: 20, padding: "1px 8px", fontSize: 9, fontWeight: 800 }}>
+              {risk.label} RISK
+            </span>
+          </div>
+          <div style={{ fontSize: 11, color: C.textMuted, fontFamily: "system-ui, sans-serif" }}>
+            {item.labelAr}
+          </div>
+        </div>
+
+        {/* Status + expand */}
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          {checked
+            ? <span style={{ fontSize: 18, color: C.valid }}>✓</span>
+            : <span style={{ fontSize: 18, color: "#d1d5db" }}>○</span>
+          }
+          <button
+            onClick={(e) => { e.stopPropagation(); setExpanded(v => !v); }}
+            style={{
+              background: "transparent", border: `1px solid ${C.border}`,
+              borderRadius: 6, padding: "2px 8px", fontSize: 11,
+              color: C.textMuted, cursor: "pointer",
+            }}
+          >
+            {expanded ? "▲" : "▼"}
+          </button>
+        </div>
+      </div>
+
+      {/* Detail panel */}
+      {expanded && (
+        <div style={{
+          padding: "0 18px 14px 50px",
+          fontSize: 12, color: C.textMuted,
+          lineHeight: 1.6,
+          borderTop: `1px solid ${C.border}`,
+          paddingTop: 12,
+        }}>
+          {item.detail}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Progress bar
+// ─────────────────────────────────────────────────────────────────
+
+function ChecklistProgress({ checked, total }: { checked: number; total: number }) {
+  const pct = total === 0 ? 0 : Math.round((checked / total) * 100);
+  const allDone = checked === total;
+
+  return (
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: allDone ? C.valid : C.textMain }}>
+          {allDone ? "✓ All items confirmed" : `${checked} of ${total} items confirmed`}
+        </span>
+        <span style={{ fontSize: 12, color: allDone ? C.valid : C.textMuted, fontWeight: allDone ? 700 : 400 }}>
+          {pct}%
+        </span>
+      </div>
+      <div style={{ height: 8, background: "#e5e7eb", borderRadius: 99, overflow: "hidden" }}>
+        <div style={{
+          height: "100%",
+          width: `${pct}%`,
+          background: allDone ? C.valid : C.accent,
+          borderRadius: 99,
+          transition: "width 0.3s ease, background 0.3s ease",
+        }} />
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Page
+// ─────────────────────────────────────────────────────────────────
+
+export default function PortfolioImportConfirmPage() {
+  const [checked, setChecked] = useState<Record<string, boolean>>(
+    Object.fromEntries(CHECKLIST_ITEMS.map(item => [item.id, false]))
+  );
+
+  function toggle(id: string) {
+    setChecked(prev => ({ ...prev, [id]: !prev[id] }));
+  }
+
+  const checkedCount = Object.values(checked).filter(Boolean).length;
+  const allChecked   = checkedCount === CHECKLIST_ITEMS.length;
+
+  const commitBtnLabel = allChecked
+    ? "All Confirmed — Commit Disabled (Future Sprint)"
+    : `Confirm All ${CHECKLIST_ITEMS.length} Items to Proceed — Disabled (Future Sprint)`;
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.pageBg, padding: "32px 24px" }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+
+        {/* Header */}
+        <div style={{ marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 8 }}>
+            <div style={{ width: 4, height: 28, background: C.accent, borderRadius: 2 }} />
+            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.textMain }}>
+              Portfolio Import — Confirmation
+            </h1>
+            <span style={{ background: C.warningBg, color: C.warning, borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>
+              DEMO ONLY
+            </span>
+          </div>
+          <p style={{ margin: "0 0 0 16px", fontSize: 13, color: C.textMuted }}>
+            Review the import summary and confirm all safety checks before committing to Firestore.
+            This is the final gate before data is written.
+          </p>
+        </div>
+
+        {/* No-write notice */}
+        <div style={{
+          background:   C.warningBg,
+          border:       "1px solid " + C.warningBorder,
+          borderLeft:   `4px solid ${C.accent}`,
+          borderRadius: 8,
+          padding:      "12px 16px",
+          marginBottom: 24,
+          display:      "flex",
+          alignItems:   "flex-start",
+          gap:          10,
+        }}>
+          <span style={{ fontSize: 18, flexShrink: 0 }}>⚠️</span>
+          <div>
+            <span style={{ fontWeight: 700, color: C.warning, fontSize: 13 }}>
+              This page does not write to Firestore.
+            </span>
+            <div style={{ color: C.warning, fontSize: 12, marginTop: 3 }}>
+              The Commit button is permanently disabled in Sprint 3A-6.
+              The confirmation checklist is interactive for UI demonstration only.
+              Firestore write path will be implemented in Sprint 3A-8 after the full round-trip is validated.
+            </div>
+          </div>
+        </div>
+
+        <PortfolioImportStepNav currentStep="confirm" />
+
+        {/* Import session summary */}
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 24 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: C.textMain, marginBottom: 16 }}>
+            Import Session Summary
+          </div>
+          <SessionSummaryCards />
+          <div style={{ marginTop: 14 }}>
+            <SessionMetaStrip />
+          </div>
+
+          {/* Warnings callout if any */}
+          {MOCK_SUMMARY.errorRows > 0 && (
+            <div style={{
+              marginTop: 14,
+              background: C.errorBg, border: `1px solid ${C.errorBorder}`,
+              borderRadius: 8, padding: "10px 14px",
+              display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <span style={{ fontSize: 16 }}>🚨</span>
+              <span style={{ fontSize: 12, color: C.error, fontWeight: 600 }}>
+                {MOCK_SUMMARY.errorRows} row(s) have errors and will be skipped unless resolved.
+                {" "}Review the Preview step before confirming.
+              </span>
+              <Link
+                href="/projects/import/preview"
+                style={{ marginLeft: "auto", fontSize: 11, color: C.error, fontWeight: 700, textDecoration: "underline", whiteSpace: "nowrap" }}
+              >
+                ← Back to Preview
+              </Link>
+            </div>
+          )}
+        </div>
+
+        {/* Safety checklist */}
+        <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "20px 24px", marginBottom: 24 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: C.textMain, marginBottom: 2 }}>
+                Safety Checklist
+              </div>
+              <div style={{ fontSize: 12, color: C.textMuted }}>
+                All {CHECKLIST_ITEMS.length} items must be confirmed before committing.
+              </div>
+            </div>
+            {checkedCount > 0 && (
+              <button
+                onClick={() => setChecked(Object.fromEntries(CHECKLIST_ITEMS.map(i => [i.id, false])))}
+                style={{
+                  background: "transparent", border: `1px solid ${C.border}`,
+                  borderRadius: 6, padding: "5px 12px",
+                  fontSize: 11, color: C.textMuted, cursor: "pointer",
+                }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          <ChecklistProgress checked={checkedCount} total={CHECKLIST_ITEMS.length} />
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {CHECKLIST_ITEMS.map(item => (
+              <ChecklistRow
+                key={item.id}
+                item={item}
+                checked={checked[item.id] ?? false}
+                onToggle={() => toggle(item.id)}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Commit section */}
+        <div style={{
+          background:   C.card,
+          border:       `1px solid ${C.border}`,
+          borderRadius: 12,
+          padding:      "22px 24px",
+          display:      "flex",
+          alignItems:   "center",
+          justifyContent: "space-between",
+          gap:          16,
+        }}>
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: C.textMain, marginBottom: 4 }}>
+              {allChecked ? "Checklist complete — ready for future commit" : "Complete the checklist to proceed"}
+            </div>
+            <div style={{ fontSize: 12, color: C.textMuted }}>
+              {allChecked
+                ? "All safety checks confirmed. The commit path will be enabled in Sprint 3A-8."
+                : `${CHECKLIST_ITEMS.length - checkedCount} item(s) remaining.`
+              }
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+            <Link
+              href="/projects/import/preview"
+              style={{
+                padding:        "10px 20px",
+                background:     "transparent",
+                border:         `1px solid ${C.border}`,
+                borderRadius:   8,
+                fontSize:       12,
+                fontWeight:     600,
+                color:          C.textMuted,
+                textDecoration: "none",
+                display:        "inline-block",
+              }}
+            >
+              ← Back to Preview
+            </Link>
+
+            <button
+              disabled
+              title="Commit functionality will be implemented in Sprint 3A-8"
+              style={{
+                padding:      "10px 24px",
+                background:   allChecked ? "#d1fae5" : "#f3f4f6",
+                color:        allChecked ? "#6b7280" : "#9ca3af",
+                border:       `1px solid ${allChecked ? "#a7f3d0" : "#e5e7eb"}`,
+                borderRadius: 8,
+                fontSize:     13,
+                fontWeight:   700,
+                cursor:       "not-allowed",
+                maxWidth:     340,
+                textAlign:    "center",
+              }}
+            >
+              {commitBtnLabel}
+            </button>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div style={{ textAlign: "center", marginTop: 20, fontSize: 11, color: C.textMuted }}>
+          Sprint 3A-6 · Confirmation shell · No writes · Commit disabled
+        </div>
+
+      </div>
+    </div>
+  );
+}

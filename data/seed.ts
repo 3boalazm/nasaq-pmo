@@ -1,0 +1,321 @@
+/**
+ * Seed Data — Derived from PMO_Strategy_Execution_PRO_AhmedBedeer.xlsx
+ * Use this to populate Firestore for development/demo
+ *
+ * Run: ts-node scripts/seed.ts
+ */
+
+import type {
+  StrategicObjective, Initiative, Project, Risk, Benefit,
+  GovernanceGate, Decision, LessonLearned, StrategicScore
+} from '../lib/types';
+
+// ─── Strategic Objectives (Sheet: 01 · الرؤية والأهداف) ──────────────────
+
+export const SEED_OBJECTIVES: Omit<StrategicObjective, 'id' | 'orgId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>[] = [
+  {
+    ref: 'O1',
+    name: { ar: 'تعزيز التحول الرقمي وتطوير البنية التقنية', en: 'Enhance Digital Transformation & Technical Infrastructure' },
+    kpi: { ar: 'نسبة رقمنة الخدمات الحكومية', en: 'Government Services Digitization Rate' },
+    target2030: '95%',
+    weight: 0.25,
+    owner: 'system',
+    priority: 'high',
+    status: 'active',
+    perspectiveLayer: 'internal',
+  },
+  {
+    ref: 'O2',
+    name: { ar: 'رفع كفاءة وفاعلية إدارة المحافظ والمشاريع', en: 'Improve Portfolio & Project Management Efficiency' },
+    kpi: { ar: 'معدل إنجاز المشاريع في الوقت المحدد', en: 'On-time Project Completion Rate' },
+    target2030: '85%',
+    weight: 0.25,
+    owner: 'system',
+    priority: 'high',
+    status: 'active',
+    perspectiveLayer: 'internal',
+  },
+  {
+    ref: 'O3',
+    name: { ar: 'تطوير القدرات المؤسسية وإدارة المواهب', en: 'Develop Institutional Capabilities & Talent Management' },
+    kpi: { ar: 'مؤشر رضا وتطوير الكوادر البشرية', en: 'Human Capital Development Index' },
+    target2030: '90%',
+    weight: 0.20,
+    owner: 'system',
+    priority: 'medium',
+    status: 'active',
+    perspectiveLayer: 'learning',
+  },
+  {
+    ref: 'O4',
+    name: { ar: 'تعزيز حوكمة البيانات وأمن المعلومات', en: 'Strengthen Data Governance & Information Security' },
+    kpi: { ar: 'مستوى الامتثال لـ PDPL/NCA-ECC', en: 'PDPL/NCA-ECC Compliance Level' },
+    target2030: '100%',
+    weight: 0.20,
+    owner: 'system',
+    priority: 'high',
+    status: 'review',
+    perspectiveLayer: 'internal',
+  },
+  {
+    ref: 'O5',
+    name: { ar: 'تحقيق مؤشرات رضا المستفيدين والشراكات الاستراتيجية', en: 'Achieve Stakeholder Satisfaction & Strategic Partnerships' },
+    kpi: { ar: 'مؤشر رضا المستفيدين', en: 'Beneficiary Satisfaction Index' },
+    target2030: '4.5/5',
+    weight: 0.10,
+    owner: 'system',
+    priority: 'medium',
+    status: 'active',
+    perspectiveLayer: 'customer',
+  },
+];
+
+// ─── Initiatives (Sheet: 02 · المبادرات) ─────────────────────────────────
+
+export const SEED_INITIATIVES: Omit<Initiative, 'id' | 'orgId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>[] = [
+  {
+    ref: 'I01',
+    name: { ar: 'مبادرة التحول الرقمي الشاملة', en: 'Comprehensive Digital Transformation Initiative' },
+    description: { ar: 'تحويل جميع الخدمات الحكومية إلى منصات رقمية', en: 'Transform all government services to digital platforms' },
+    linkedObjectiveId: 'O1',
+    budget: 285,
+    startDate: new Date('2025-01-01') as any,
+    endDate: new Date('2027-12-31') as any,
+    priority: 'high',
+    status: 'active',
+    owner: 'system',
+  },
+  {
+    ref: 'I02',
+    name: { ar: 'برنامج تحسين الكفاءة التشغيلية', en: 'Operational Efficiency Improvement Program' },
+    description: { ar: 'تبسيط العمليات الداخلية وتقليص دورة الخدمة', en: 'Streamline internal processes and reduce service cycle times' },
+    linkedObjectiveId: 'O2',
+    budget: 210,
+    startDate: new Date('2025-03-01') as any,
+    endDate: new Date('2026-12-31') as any,
+    priority: 'high',
+    status: 'active',
+    owner: 'system',
+  },
+  {
+    ref: 'I03',
+    name: { ar: 'منظومة تطوير الكوادر المؤسسية', en: 'Institutional Human Capital Development System' },
+    description: { ar: 'بناء مسارات التعلم والتطوير المهني للموظفين', en: 'Build learning and professional development pathways' },
+    linkedObjectiveId: 'O3',
+    budget: 155,
+    startDate: new Date('2025-01-01') as any,
+    endDate: new Date('2028-12-31') as any,
+    priority: 'medium',
+    status: 'active',
+    owner: 'system',
+  },
+  {
+    ref: 'I04',
+    name: { ar: 'برنامج حوكمة البيانات والأمن السيبراني', en: 'Data Governance & Cybersecurity Program' },
+    description: { ar: 'الامتثال الكامل لـ PDPL و NCA-ECC وتطبيق إطار NDMO', en: 'Full compliance with PDPL, NCA-ECC and NDMO framework implementation' },
+    linkedObjectiveId: 'O4',
+    budget: 127,
+    startDate: new Date('2025-02-01') as any,
+    endDate: new Date('2026-06-30') as any,
+    priority: 'high',
+    status: 'active',
+    owner: 'system',
+  },
+];
+
+// ─── Projects (Sheet: 03 · المشاريع) ─────────────────────────────────────
+
+const makeScore = (vals: number[]): StrategicScore => {
+  const [sa, bv, rr, rc, ii, re, sb] = vals;
+  return {
+    strategicAlignment: sa,
+    businessValue: bv,
+    riskReduction: rr,
+    regulatoryCompliance: rc,
+    innovationImpact: ii,
+    resourceEfficiency: re,
+    stakeholderBenefit: sb,
+    overall: Math.round(vals.reduce((a, b) => a + b, 0) / 7),
+  };
+};
+
+export const SEED_PROJECTS: Omit<Project, 'id' | 'orgId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>[] = [
+  {
+    ref: 'P01',
+    name: { ar: 'مبادرة الحوكمة الرقمية الوطنية', en: 'National Digital Governance Initiative' },
+    linkedInitiativeId: 'I01',
+    linkedObjectiveId: 'O1',
+    projectManagerId: 'system',
+    budget: 85,
+    completionPercentage: 72,
+    actualCost: 0,
+    priority: 'critical',
+    status: 'active',
+    startDate: new Date('2025-01-01') as any,
+    endDate: new Date('2026-06-30') as any,
+    strategicScore: makeScore([90, 88, 75, 95, 80, 85, 88]),
+    bcgCategory: 'star',
+    noraScore: 94,
+    dependencies: [],
+    tags: ['governance', 'digital', 'nora'],
+  },
+  {
+    ref: 'P02',
+    name: { ar: 'منصة إدارة الموارد البشرية الموحدة', en: 'Unified HR Management Platform' },
+    linkedInitiativeId: 'I03',
+    linkedObjectiveId: 'O3',
+    projectManagerId: 'system',
+    budget: 42,
+    completionPercentage: 100,
+    actualCost: 0,
+    priority: 'high',
+    status: 'completed',
+    startDate: new Date('2024-06-01') as any,
+    endDate: new Date('2025-03-31') as any,
+    strategicScore: makeScore([85, 92, 70, 88, 78, 90, 95]),
+    bcgCategory: 'cash_cow',
+    noraScore: 88,
+    dependencies: [],
+    tags: ['hr', 'platform'],
+  },
+  {
+    ref: 'P03',
+    name: { ar: 'مشروع البنية التحتية الرقمية والسحابية', en: 'Digital & Cloud Infrastructure Project' },
+    linkedInitiativeId: 'I01',
+    linkedObjectiveId: 'O1',
+    projectManagerId: 'system',
+    budget: 160,
+    completionPercentage: 35,
+    actualCost: 0,
+    priority: 'critical',
+    status: 'active',
+    startDate: new Date('2025-03-01') as any,
+    endDate: new Date('2027-12-31') as any,
+    strategicScore: makeScore([70, 65, 80, 60, 75, 55, 68]),
+    bcgCategory: 'question_mark',
+    noraScore: 72,
+    dependencies: ['P01'],
+    tags: ['cloud', 'infrastructure'],
+  },
+  {
+    ref: 'P05',
+    name: { ar: 'تحديث الأنظمة الأساسية Legacy Migration', en: 'Core Systems Legacy Migration' },
+    linkedInitiativeId: 'I04',
+    linkedObjectiveId: 'O4',
+    projectManagerId: 'system',
+    budget: 95,
+    completionPercentage: 15,
+    actualCost: 0,
+    priority: 'medium',
+    status: 'delayed',
+    startDate: new Date('2025-04-01') as any,
+    endDate: new Date('2027-06-30') as any,
+    strategicScore: makeScore([45, 40, 55, 38, 35, 42, 44]),
+    bcgCategory: 'dog',
+    noraScore: 55,
+    dependencies: ['P03'],
+    tags: ['legacy', 'migration'],
+  },
+];
+
+// ─── Risks (Sheet: 09 · المخاطر) ─────────────────────────────────────────
+
+export const SEED_RISKS: Omit<Risk, 'id' | 'orgId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>[] = [
+  {
+    ref: 'R01',
+    projectId: 'P03',
+    description: { ar: 'اعتماد خارجي كبير على موردين استراتيجيين لتوريد البنية التحتية السحابية', en: 'High external dependency on strategic vendors for cloud infrastructure supply' },
+    type: 'strategic',
+    category: 'Vendor',
+    probability: 4,
+    impact: 5,
+    score: 20,
+    riskLevel: 'critical',
+    mitigation: { ar: 'تنويع قائمة الموردين والتفاوض على عقود خدمة صارمة (SLA)', en: 'Diversify vendor list and negotiate strict SLAs' },
+    owner: 'system',
+    status: 'open',
+  },
+  {
+    ref: 'R02',
+    projectId: 'P03',
+    description: { ar: 'نقص ملحوظ في الكفاءات التقنية المتخصصة في مجال البنية السحابية', en: 'Shortage of specialized technical expertise in cloud architecture' },
+    type: 'operational',
+    category: 'Human Capital',
+    probability: 4,
+    impact: 4,
+    score: 16,
+    riskLevel: 'high',
+    mitigation: { ar: 'برنامج تدريب مكثف + استقطاب كفاءات خارجية', en: 'Intensive training program + external talent acquisition' },
+    owner: 'system',
+    status: 'open',
+  },
+  {
+    ref: 'R03',
+    projectId: 'P01',
+    description: { ar: 'احتمال تغييرات في المتطلبات التنظيمية لـ PDPL خلال فترة المشروع', en: 'Potential changes in PDPL regulatory requirements during project execution' },
+    type: 'legal',
+    category: 'Regulatory',
+    probability: 3,
+    impact: 4,
+    score: 12,
+    riskLevel: 'high',
+    mitigation: { ar: 'تتبع مستمر للتحديثات التنظيمية + مستشار قانوني متخصص', en: 'Continuous regulatory monitoring + specialized legal counsel' },
+    owner: 'system',
+    status: 'open',
+  },
+];
+
+// ─── Benefits (Sheet: 08 · تحقيق الفوائد) ───────────────────────────────
+
+export const SEED_BENEFITS: Omit<Benefit, 'id' | 'orgId' | 'createdAt' | 'updatedAt' | 'createdBy' | 'updatedBy'>[] = [
+  {
+    ref: 'B01',
+    projectId: 'P01',
+    description: { ar: 'توفير تكاليف التشغيل السنوية من خلال الأتمتة', en: 'Annual operational cost savings through automation' },
+    type: 'financial',
+    unit: 'SAR M',
+    baseline: 10,
+    target: 15,
+    actual: 11.2,
+    achievementPercentage: 74.7,
+    status: 'tracking',
+    owner: 'system',
+    reviewDate: new Date('2025-12-31') as any,
+  },
+  {
+    ref: 'B02',
+    projectId: 'P02',
+    description: { ar: 'رفع كفاءة العمليات وتقليص دورة الخدمة', en: 'Improve operational efficiency and reduce service cycle time' },
+    type: 'operational',
+    unit: '%',
+    baseline: 15,
+    target: 40,
+    actual: 22,
+    achievementPercentage: 55,
+    status: 'tracking',
+    owner: 'system',
+    reviewDate: new Date('2025-09-30') as any,
+  },
+  {
+    ref: 'B03',
+    projectId: 'P01',
+    description: { ar: 'تحسين مؤشر رضا المستفيدين (NPS)', en: 'Improve beneficiary satisfaction index (NPS)' },
+    type: 'strategic',
+    unit: '%',
+    baseline: 62,
+    target: 85,
+    actual: 78,
+    achievementPercentage: 91.8,
+    status: 'tracking',
+    owner: 'system',
+    reviewDate: new Date('2025-06-30') as any,
+  },
+];
+
+export const ALL_SEED_DATA = {
+  objectives: SEED_OBJECTIVES,
+  initiatives: SEED_INITIATIVES,
+  projects: SEED_PROJECTS,
+  risks: SEED_RISKS,
+  benefits: SEED_BENEFITS,
+};

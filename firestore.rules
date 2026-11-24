@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helpers ─────────────────────────────────────────────────────────────
+
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userExists() {
+      return isAuth() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isActiveUser() {
+      return userExists() && userDoc().data.isActive == true;
+    }
+
+    function userOrgId() { return userDoc().data.orgId; }
+    function userRole()  { return userDoc().data.role;  }
+
+    function isPlatformAdmin() {
+      return isActiveUser() && userRole() == 'platform_admin';
+    }
+    function isOrgAdmin() {
+      return isActiveUser() && userRole() == 'org_admin';
+    }
+    function isPmoDirector() {
+      return isActiveUser() && userRole() == 'pmo_director';
+    }
+
+    // Any of the three management roles
+    function isAdminRole() {
+      return isPlatformAdmin() || isOrgAdmin() || isPmoDirector();
+    }
+
+    // Internal staff (can read/write operational data)
+    function isInternalRole() {
+      return isActiveUser() && userRole() in [
+        'platform_admin', 'org_admin', 'pmo_director',
+        'consultant', 'project_manager', 'team_member', 'project_sponsor'
+      ];
+    }
+
+    // Shortcuts: does the existing document or the incoming request belong to my org?
+    function sameOrgResource() {
+      return isActiveUser() && resource.data.orgId == userOrgId();
+    }
+    function sameOrgRequest() {
+      return isActiveUser() && request.resource.data.orgId == userOrgId();
+    }
+    function sameOrgId(orgId) {
+      return isActiveUser() && orgId == userOrgId();
+    }
+
+    // ─── User Profiles ────────────────────────────────────────────────────────
+
+    match /users/{userId} {
+      // Own profile always readable; admins can list all org users
+      allow read: if isActiveUser() &&
+        (request.auth.uid == userId || isAdminRole());
+      // First-time bootstrap: the user creates their own document
+      allow create: if isAuth() && request.auth.uid == userId;
+      // Self-edit or admin edit
+      allow update: if isActiveUser() &&
+        (request.auth.uid == userId || isAdminRole());
+      allow delete: if isPlatformAdmin();
+    }
+
+    // ─── Invitation Tokens ────────────────────────────────────────────────────
+
+    match /userSetupTokens/{email} {
+      // Invited user reads their own token
+      allow read: if isAuth() && request.auth.token.email == email;
+      // Admins create/update/delete tokens
+      allow create, update, delete: if isAdminRole();
+    }
+
+    match /invitedUsers/{docId} {
+      allow read, create, update, delete: if isAdminRole();
+    }
+
+    // ─── Organization + ALL Subcollections ────────────────────────────────────
+    //
+    // Data layout:
+    //   organizations/{orgId}/projects/{id}
+    //   organizations/{orgId}/clients/{id}
+    //   organizations/{orgId}/decisions/{id}
+    //   organizations/{orgId}/actionItems/{id}   ← NEW
+    //   organizations/{orgId}/deliverables/{id}
+    //   … etc.
+    //
+    // The wildcard /{subPath=**} covers every sub-collection automatically.
+    // Explicit sub-collection blocks below provide finer control where needed.
+
+    match /organizations/{orgId} {
+      allow read:          if sameOrgId(orgId) || isPlatformAdmin();
+      allow create, update:if isAdminRole();
+      allow delete:        if isPlatformAdmin();
+
+      // ── Default: all subcollections (catch-all) ───────────────────────────
+      match /{subPath=**} {
+        allow read:          if sameOrgId(orgId) || isPlatformAdmin();
+        allow create, update:if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete:        if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Decisions ─────────────────────────────────────────────────────────
+      // Pending decisions editable by any internal staff (not just admins)
+      match /decisions/{decisionId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Action Items / RACI ───────────────────────────────────────────────
+      // All internal staff can create and update action items
+      match /actionItems/{itemId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Projects ──────────────────────────────────────────────────────────
+      match /projects/{projectId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Deliverables + version history ────────────────────────────────────
+      match /deliverables/{deliverableId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+
+        match /versions/{versionId} {
+          allow read:          if sameOrgId(orgId);
+          allow create, update:if isInternalRole() && sameOrgId(orgId);
+          allow delete:        if isAdminRole() && sameOrgId(orgId);
+        }
+      }
+
+      // ── Reports ───────────────────────────────────────────────────────────
+      match /reports/{reportId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Clients + stakeholders + goals (nested) ───────────────────────────
+      match /clients/{clientId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+
+        match /stakeholders/{stId} {
+          allow read:          if sameOrgId(orgId);
+          allow create, update:if isInternalRole() && sameOrgId(orgId);
+          allow delete:        if isAdminRole() && sameOrgId(orgId);
+        }
+        match /goals/{goalId} {
+          allow read:          if sameOrgId(orgId);
+          allow create, update:if isInternalRole() && sameOrgId(orgId);
+          allow delete:        if isAdminRole() && sameOrgId(orgId);
+        }
+      }
+
+      // ── Project Requests ──────────────────────────────────────────────────
+      match /projectRequests/{reqId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        // Any active org member can submit a request
+        allow create: if isActiveUser() && sameOrgId(orgId);
+        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
+      }
+
+      // ── Audit Logs ────────────────────────────────────────────────────────
+      match /auditLogs/{logId} {
+        allow read:   if isAdminRole() && sameOrgId(orgId);
+        allow create: if isActiveUser() && sameOrgId(orgId);
+        // Logs are immutable
+        allow update, delete: if false;
+      }
+
+      // ── Members directory (admin-managed user cards) ──────────────────────
+      match /members/{memberId} {
+        allow read:          if sameOrgId(orgId);
+        allow create, update:if isAdminRole() && sameOrgId(orgId);
+        allow delete:        if isAdminRole() && sameOrgId(orgId);
+      }
+    }
+
+    // ─── Top-level safety net (keeps old queries working) ────────────────────
+    // These match direct collection queries that don't go through organizations/.
+    // Kept for backward compatibility; data should live under organizations/.
+
+    match /projects/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /clients/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /decisions/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /actionItems/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /risks/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /deliverables/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+      match /versions/{vId} {
+        allow read: if isActiveUser();
+        allow create, update: if isInternalRole();
+        allow delete: if isAdminRole();
+      }
+    }
+    match /reports/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isInternalRole() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /projectRequests/{docId} {
+      allow read: if isAdminRole() || sameOrgResource();
+      allow create: if isActiveUser() && sameOrgRequest();
+      allow update: if isAdminRole() || sameOrgResource();
+      allow delete: if isAdminRole();
+    }
+    match /auditLogs/{docId} {
+      allow read: if isAdminRole();
+      allow create: if isActiveUser();
+      allow update, delete: if false;
+    }
+  }
+}

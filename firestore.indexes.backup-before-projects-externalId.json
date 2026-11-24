@@ -1,0 +1,99 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "standardFrameworks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",    "order": "ASCENDING"  },
+        { "fieldPath": "status",   "order": "ASCENDING"  },
+        { "fieldPath": "createdAt","order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "standardFrameworks",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",     "order": "ASCENDING"  },
+        { "fieldPath": "isDeleted", "order": "ASCENDING"  },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "benefitCheckpoints",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",          "order": "ASCENDING"  },
+        { "fieldPath": "benefitId",      "order": "ASCENDING"  },
+        { "fieldPath": "checkpointDate", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "evidenceItems",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "targetType", "order": "ASCENDING"  },
+        { "fieldPath": "targetId",   "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "raciAssignments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "targetType", "order": "ASCENDING"  },
+        { "fieldPath": "targetId",   "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "conformanceRecords",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "targetType", "order": "ASCENDING"  },
+        { "fieldPath": "targetId",   "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "standardAlignments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "targetType", "order": "ASCENDING"  },
+        { "fieldPath": "targetId",   "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "governanceDecisions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "projectId",  "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "closureRecords",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "projectId",  "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "benefitRealizations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "orgId",      "order": "ASCENDING"  },
+        { "fieldPath": "projectId",  "order": "ASCENDING"  },
+        { "fieldPath": "createdAt",  "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

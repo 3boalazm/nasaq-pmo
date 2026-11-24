@@ -1,0 +1,100 @@
+﻿/**
+ * projectClassification.ts â€” Sprint 1F
+ *
+ * Pure helper functions for Project Classification.
+ * No Firestore reads. No mutations. No side effects.
+ * Safe to call on old projects that have none of the new fields.
+ *
+ * Types are canonical in lib/types/index.ts â€” imported here, not re-defined.
+ */
+
+import type { Project, ProjectClassification, ProjectSource, PortfolioCategory } from '@/lib/types';
+
+// â”€â”€â”€ Label maps â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const CLASSIFICATION_LABELS: Record<ProjectClassification, { ar: string; en: string; bg: string; color: string; icon: string }> = {
+  client_engagement:   { ar: 'ØªÙ†ÙÙŠØ° Ø¬Ù‡Ø©',    en: 'Client Engagement',  bg: '#fef3c7', color: '#92400e', icon: 'âš™ï¸' },
+  portfolio_project:   { ar: 'Ù…Ø­ÙØ¸Ø© Ù…Ø´Ø§Ø±ÙŠØ¹', en: 'Portfolio Project',   bg: '#dbeafe', color: '#1d4ed8', icon: 'ðŸ“' },
+  internal_initiative: { ar: 'Ù…Ø¨Ø§Ø¯Ø±Ø© Ø¯Ø§Ø®Ù„ÙŠØ©', en: 'Internal Initiative', bg: '#f0fdf4', color: '#15803d', icon: 'ðŸ”§' },
+};
+
+const SOURCE_LABELS: Record<ProjectSource, { ar: string; en: string }> = {
+  manual: { ar: 'Ø¥Ø¯Ø®Ø§Ù„ ÙŠØ¯ÙˆÙŠ',   en: 'Manual Entry' },
+  import: { ar: 'Ù…Ø³ØªÙˆØ±Ø¯',       en: 'Imported'     },
+  seed:   { ar: 'Ø¨ÙŠØ§Ù†Ø§Øª Ø£ÙˆÙ„ÙŠØ©', en: 'Seed Data'    },
+  system:  { ar: 'Ø§Ù„Ù†Ø¸Ø§Ù…', en: 'System' },
+  request: { ar: 'طلب وارد', en: 'Request' },
+};
+
+const PORTFOLIO_CATEGORY_LABELS: Record<PortfolioCategory, { ar: string; en: string }> = {
+  strategic:           { ar: 'Ø§Ø³ØªØ±Ø§ØªÙŠØ¬ÙŠ',      en: 'Strategic'           },
+  operational:         { ar: 'ØªØ´ØºÙŠÙ„ÙŠ',         en: 'Operational'         },
+  compliance:          { ar: 'Ø§Ù…ØªØ«Ø§Ù„',         en: 'Compliance'          },
+  technology:          { ar: 'ØªÙ‚Ù†ÙŠØ©',          en: 'Technology'          },
+  service_improvement: { ar: 'ØªØ­Ø³ÙŠÙ† Ø§Ù„Ø®Ø¯Ù…Ø§Øª',  en: 'Service Improvement' },
+};
+
+// â”€â”€â”€ Core helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+/**
+ * Derives classification without mutating the project.
+ * Priority: explicit `classification` field â†’ derive from `projectContext` â†’ default.
+ *
+ * Fallback rules:
+ *   projectContext 'client_engagement'      â†’ 'client_engagement'
+ *   projectContext 'organization_portfolio' â†’ 'portfolio_project'
+ *   projectContext 'internal_platform'      â†’ 'internal_initiative'
+ *   missing both fields                     â†’ 'client_engagement' (display-only fallback)
+ *
+ * Does NOT write the fallback back to Firestore.
+ */
+export function getProjectClassification(project: Project): ProjectClassification {
+  // Explicit field takes priority (Sprint 1E)
+  const explicit = project.classification;
+  if (explicit && explicit in CLASSIFICATION_LABELS) return explicit;
+
+  // Derive from existing projectContext field (Sprint 1C)
+  switch (project.projectContext) {
+    case 'client_engagement':      return 'client_engagement';
+    case 'organization_portfolio': return 'portfolio_project';
+    case 'internal_platform':      return 'internal_initiative';
+    default:                        return 'client_engagement'; // display-only fallback
+  }
+}
+
+export function isClientEngagementProject(project: Project): boolean {
+  return getProjectClassification(project) === 'client_engagement';
+}
+
+export function isPortfolioProject(project: Project): boolean {
+  return getProjectClassification(project) === 'portfolio_project';
+}
+
+export function isInternalInitiativeProject(project: Project): boolean {
+  return getProjectClassification(project) === 'internal_initiative';
+}
+
+// â”€â”€â”€ Label getters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+export function getProjectClassificationLabel(
+  classification: ProjectClassification,
+  lang: 'ar' | 'en'
+): string {
+  const meta = CLASSIFICATION_LABELS[classification];
+  return meta ? (lang === 'ar' ? meta.ar : meta.en) : classification;
+}
+
+export function getProjectClassificationMeta(classification: ProjectClassification) {
+  return CLASSIFICATION_LABELS[classification] ?? CLASSIFICATION_LABELS.client_engagement;
+}
+
+export function getProjectSourceLabel(source: ProjectSource, lang: 'ar' | 'en'): string {
+  const meta = SOURCE_LABELS[source];
+  return meta ? (lang === 'ar' ? meta.ar : meta.en) : source;
+}
+
+export function getPortfolioCategoryLabel(category: PortfolioCategory, lang: 'ar' | 'en'): string {
+  const meta = PORTFOLIO_CATEGORY_LABELS[category];
+  return meta ? (lang === 'ar' ? meta.ar : meta.en) : category;
+}
+
