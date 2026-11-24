@@ -23,7 +23,7 @@ const SOURCE_LABELS: Record<ProjectSource, { ar: string; en: string }> = {
   import: { ar: 'مستورد',       en: 'Imported'     },
   seed:   { ar: 'بيانات أولية', en: 'Seed Data'    },
   system:  { ar: 'النظام', en: 'System' },
-  request: { ar: '??? ????', en: 'Request' },
+  request: { ar: 'طلب مشروع', en: 'Request' },
 };
 
 const PORTFOLIO_CATEGORY_LABELS: Record<PortfolioCategory, { ar: string; en: string }> = {

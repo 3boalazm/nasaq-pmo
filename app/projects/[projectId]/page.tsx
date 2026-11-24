@@ -60,18 +60,18 @@ type Tab = 'overview' | 'charter' | 'deliverables' | 'tasks' | 'risks' | 'decisi
 // --- Constants ----------------------------------------------------------------
 
 const RAG_META: Record<RAGStatus, { bg: string; color: string; ar: string; en: string; dot: string }> = {
-  green: { bg: '#dcfce7', color: '#15803d', ar: '???',             en: 'Good',     dot: '??' },
-  amber: { bg: '#fef3c7', color: '#92400e', ar: '????? ????????', en: 'At Risk',  dot: '??' },
-  red:   { bg: '#fee2e2', color: '#dc2626', ar: '???',             en: 'Critical', dot: '??' },
+  green: { bg: '#dcfce7', color: '#15803d', ar: 'جيد',             en: 'Good',     dot: '🟢' },
+  amber: { bg: '#fef3c7', color: '#92400e', ar: 'معرّض للخطر', en: 'At Risk',  dot: '🟡' },
+  red:   { bg: '#fee2e2', color: '#dc2626', ar: 'حرج',             en: 'Critical', dot: '🔴' },
 };
 
 const STATUS_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  planned:   { ar: '????',        en: 'Planned',   bg: '#f1f5f9', color: '#475569' },
-  active:    { ar: '???',          en: 'Active',    bg: '#dcfce7', color: '#15803d' },
-  on_hold:   { ar: '?? ????????', en: 'On Hold',   bg: '#fef3c7', color: '#92400e' },
-  delayed:   { ar: '?????',        en: 'Delayed',   bg: '#fee2e2', color: '#dc2626' },
-  completed: { ar: '?????',        en: 'Completed', bg: '#dbeafe', color: '#1d4ed8' },
-  cancelled: { ar: '????',         en: 'Cancelled', bg: '#f1f5f9', color: '#94a3b8' },
+  planned:   { ar: 'مخطط',        en: 'Planned',   bg: '#f1f5f9', color: '#475569' },
+  active:    { ar: 'نشط',          en: 'Active',    bg: '#dcfce7', color: '#15803d' },
+  on_hold:   { ar: 'متوقف مؤقتاً', en: 'On Hold',   bg: '#fef3c7', color: '#92400e' },
+  delayed:   { ar: 'متأخر',        en: 'Delayed',   bg: '#fee2e2', color: '#dc2626' },
+  completed: { ar: 'مكتمل',        en: 'Completed', bg: '#dbeafe', color: '#1d4ed8' },
+  cancelled: { ar: 'ملغى',         en: 'Cancelled', bg: '#f1f5f9', color: '#94a3b8' },
 };
 
 // --- Helpers ------------------------------------------------------------------
@@ -91,7 +91,7 @@ function toDate(v: unknown): Date | null {
 
 function formatDate(v: unknown, isAr: boolean): string {
   const d = toDate(v);
-  if (!d) return '�';
+  if (!d) return '—';
   return d.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
@@ -143,7 +143,7 @@ export default function ProjectWorkspacePage() {
     setError('');
     try {
       const p = await getProject(profile.orgId, projectId);
-      if (!p) { setError(isAr ? '??????? ??? ?????' : 'Project not found'); return; }
+      if (!p) { setError(isAr ? 'المشروع غير موجود' : 'Project not found'); return; }
       setProject(p);
       setProgressVal(p.progressPercentage ?? 0);
 
@@ -210,7 +210,7 @@ export default function ProjectWorkspacePage() {
 
   async function handleRAGUpdate() {
     if (newRAG === 'red' && !ragComment.trim()) {
-      setRagError(isAr ? '??? ?????? ??????? ?????' : 'Reason is required when status is red');
+      setRagError(isAr ? 'السبب مطلوب عندما تكون الحالة حمراء' : 'Reason is required when status is red');
       return;
     }
     setRagSaving(true);
@@ -246,7 +246,7 @@ export default function ProjectWorkspacePage() {
     <div dir={dir} style={{ padding: 40, textAlign: 'center', color: '#dc2626' }}>
       <p>{error}</p>
       <button onClick={() => router.push('/projects')} style={{ marginTop: 16, ...btnSec }}>
-        {isAr ? '? ????????' : '? Projects'}
+        {isAr ? '→ المشاريع' : '← Projects'}
       </button>
     </div>
   );
@@ -274,18 +274,18 @@ export default function ProjectWorkspacePage() {
 
   // Tab definitions
   const TABS: { id: Tab; ar: string; en: string; badge?: number; comingSoon?: boolean }[] = [
-    { id: 'overview',     ar: '???? ????',    en: 'Overview' },
-    { id: 'charter',      ar: '???????',       en: 'Charter',      comingSoon: true },
-    { id: 'deliverables', ar: '?????????',     en: 'Deliverables' },
-    { id: 'tasks',        ar: '??????',         en: 'Tasks',        comingSoon: true },
-    { id: 'risks',        ar: '???????',       en: 'Risks',        badge: openRisks },
-    { id: 'decisions',    ar: '????????',       en: 'Decisions',    badge: pendingDecs },
-    { id: 'benefits',     ar: '???????',        en: 'Benefits' },
-    { id: 'evidence',     ar: '??????',         en: 'Evidence' },
+    { id: 'overview',     ar: 'نظرة عامة',    en: 'Overview' },
+    { id: 'charter',      ar: 'الميثاق',       en: 'Charter',      comingSoon: true },
+    { id: 'deliverables', ar: 'المخرجات',     en: 'Deliverables' },
+    { id: 'tasks',        ar: 'المهام',         en: 'Tasks',        comingSoon: true },
+    { id: 'risks',        ar: 'المخاطر',       en: 'Risks',        badge: openRisks },
+    { id: 'decisions',    ar: 'القرارات',       en: 'Decisions',    badge: pendingDecs },
+    { id: 'benefits',     ar: 'المنافع',        en: 'Benefits' },
+    { id: 'evidence',     ar: 'الأدلة',         en: 'Evidence' },
     { id: 'raci',         ar: 'RACI',           en: 'RACI' },
-    { id: 'standards',    ar: '????????',       en: 'Standards' },
-    { id: 'closure',      ar: '???????',        en: 'Closure' },
-    { id: 'reports',      ar: '????????',       en: 'Reports',      comingSoon: true },
+    { id: 'standards',    ar: 'المعايير',       en: 'Standards' },
+    { id: 'closure',      ar: 'الإغلاق',        en: 'Closure' },
+    { id: 'reports',      ar: 'التقارير',       en: 'Reports',      comingSoon: true },
   ];
 
   return (
@@ -294,7 +294,7 @@ export default function ProjectWorkspacePage() {
       {/* Breadcrumb */}
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 16, fontSize: 13, color: '#64748b' }}>
         <button onClick={() => router.push('/projects')} style={linkBtn}>
-          {isAr ? '????????' : 'Projects'}
+          {isAr ? 'المشاريع' : 'Projects'}
         </button>
         <span>/</span>
         {client && (
@@ -337,7 +337,7 @@ export default function ProjectWorkspacePage() {
             {/* Client + description */}
             {client && (
               <div style={{ fontSize: 13, color: '#64748b', marginBottom: 4 }}>
-                ??{' '}
+                🏢{' '}
                 <button onClick={() => router.push(`/clients/${client.id}`)} style={linkBtn}>
                   {getName(client.name, isAr)}
                 </button>
@@ -366,14 +366,14 @@ export default function ProjectWorkspacePage() {
                 {isAr ? rag.ar : rag.en}
               </button>
               <p style={{ margin: '4px 0 0', fontSize: 10, color: '#94a3b8', textAlign: 'center' }}>
-                {isAr ? '???? ???????' : 'Click to update'}
+                {isAr ? 'اضغط للتحديث' : 'Click to update'}
               </p>
             </div>
 
             {/* Progress */}
             <div style={{ minWidth: 110 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8 }}>
-                <span style={{ fontSize: 11, color: '#64748b' }}>{isAr ? '??????' : 'Progress'}</span>
+                <span style={{ fontSize: 11, color: '#64748b' }}>{isAr ? 'التقدم' : 'Progress'}</span>
                 {editProgress ? (
                   <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                     <input type="number" min={0} max={100} value={progressVal}
@@ -381,8 +381,8 @@ export default function ProjectWorkspacePage() {
                       style={{ width: 50, padding: '2px 6px', fontSize: 12, border: '1px solid var(--color-border)', borderRadius: 4 }}
                     />
                     <button onClick={handleProgressSave} disabled={progSaving}
-                      style={{ ...btnMini }}>{progSaving ? '...' : '?'}</button>
-                    <button onClick={() => setEditProgress(false)} style={{ ...btnMiniG }}>?</button>
+                      style={{ ...btnMini }}>{progSaving ? '...' : '✓'}</button>
+                    <button onClick={() => setEditProgress(false)} style={{ ...btnMiniG }}>✕</button>
                   </div>
                 ) : (
                   <button onClick={() => setEditProgress(true)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
@@ -414,8 +414,8 @@ export default function ProjectWorkspacePage() {
                 </div>
                 <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>
                   {daysLeft < 0
-                    ? (isAr ? '??? ????' : 'days overdue')
-                    : (isAr ? '??? ?????' : 'days left')}
+                    ? (isAr ? 'يوم تأخير' : 'days overdue')
+                    : (isAr ? 'يوم متبقٍ' : 'days left')}
                 </div>
               </div>
             )}
@@ -451,7 +451,7 @@ export default function ProjectWorkspacePage() {
                 fontSize: 9, padding: '1px 4px', borderRadius: 4,
                 background: 'rgba(0,0,0,0.06)', color: '#94a3b8',
               }}>
-                {isAr ? '??????' : 'Soon'}
+                {isAr ? 'قريباً' : 'Soon'}
               </span>
             )}
           </button>
@@ -591,7 +591,7 @@ export default function ProjectWorkspacePage() {
             maxWidth: 440, width: '90%', boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
           }}>
             <h3 style={{ margin: '0 0 16px', fontSize: 16, color: 'var(--color-navy)' }}>
-              {isAr ? '????? ???? ??????? (RAG)' : 'Update Project RAG Status'}
+              {isAr ? 'تحديث حالة المشروع (RAG)' : 'Update Project RAG Status'}
             </h3>
 
             {/* RAG selector */}
@@ -615,10 +615,10 @@ export default function ProjectWorkspacePage() {
               })}
             </div>
 
-            {/* Comment � required for red */}
+            {/* Comment — required for red */}
             <div style={{ marginBottom: 16 }}>
               <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 6 }}>
-                {isAr ? '??????? / ?????' : 'Comment / Reason'}
+                {isAr ? 'التعليق / السبب' : 'Comment / Reason'}
                 {newRAG === 'red' && <span style={{ color: '#dc2626' }}> *</span>}
               </label>
               <textarea
@@ -630,7 +630,7 @@ export default function ProjectWorkspacePage() {
                   border: `1px solid ${ragError ? '#dc2626' : 'var(--color-border)'}`,
                   borderRadius: 8, outline: 'none', resize: 'vertical', boxSizing: 'border-box',
                 }}
-                placeholder={isAr ? '???? ??? ????? ??????...' : 'Describe why the status is changing...'}
+                placeholder={isAr ? 'اشرح سبب تغيير الحالة...' : 'Describe why the status is changing...'}
               />
               {ragError && <p style={{ color: '#dc2626', fontSize: 12, margin: '4px 0 0' }}>{ragError}</p>}
             </div>
@@ -638,10 +638,10 @@ export default function ProjectWorkspacePage() {
             <div style={{ display: 'flex', gap: 10 }}>
               <button onClick={handleRAGUpdate} disabled={ragSaving}
                 style={{ ...btnPri, opacity: ragSaving ? 0.6 : 1 }}>
-                {ragSaving ? '...' : (isAr ? '?????' : 'Confirm')}
+                {ragSaving ? '...' : (isAr ? 'تأكيد' : 'Confirm')}
               </button>
               <button onClick={() => { setShowRAGModal(false); setRagError(''); }} style={btnSec}>
-                {isAr ? '?????' : 'Cancel'}
+                {isAr ? 'إلغاء' : 'Cancel'}
               </button>
             </div>
           </div>
@@ -685,7 +685,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
     return d ? (typeof d === 'string' ? d : (isAr ? d.ar : d.en)) : r.title ?? r.id;
   }
 
-  // Sprint 2K: governance readiness � computed from available context
+  // Sprint 2K: governance readiness — computed from available context
   const govReadiness = assessProjectGovernanceReadiness(project, {
     linkedGoalsCount: linkedGoals.length,
     risksCount:       risks.length,
@@ -704,11 +704,11 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
       {/* -- Col 1 -- */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
-        {/* Linked Goals � always visible */}
-        <OverviewCard icon="??" title={isAr ? '??????? ???????????? ????????' : 'Linked Strategic Goals'}>
+        {/* Linked Goals — always visible */}
+        <OverviewCard icon="🎯" title={isAr ? 'الأهداف الاستراتيجية المرتبطة' : 'Linked Strategic Goals'}>
           {linkedGoals.length === 0 ? (
             <p style={{ color: '#94a3b8', fontSize: 12, margin: 0 }}>
-              {isAr ? '?? ???? ????? ??????' : 'No linked goals'}
+              {isAr ? 'لا توجد أهداف مرتبطة' : 'No linked goals'}
             </p>
           ) : (
             linkedGoals.map(g => (
@@ -721,7 +721,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
                 </div>
                 {g.kpiName && (
                   <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                    ?? {getName(g.kpiName, isAr)}: {g.currentValue ?? 0}/{g.targetValue ?? 0} {g.unit}
+                    📊 {getName(g.kpiName, isAr)}: {g.currentValue ?? 0}/{g.targetValue ?? 0} {g.unit}
                   </div>
                 )}
                 {/* Goal progress mini bar */}
@@ -741,7 +741,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
         {(project.ragReason || project.ragStatus !== 'green') && (
           <OverviewCard
             icon={RAG_META[project.ragStatus ?? 'green'].dot}
-            title={isAr ? '???? RAG' : 'RAG Status'}
+            title={isAr ? 'حالة المشروع' : 'RAG Status'}
             accent={RAG_META[project.ragStatus ?? 'green'].color}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -753,14 +753,14 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
                 {isAr ? RAG_META[project.ragStatus ?? 'green'].ar : RAG_META[project.ragStatus ?? 'green'].en}
               </span>
               <button onClick={onEditRAG} style={{ ...linkBtn, fontSize: 11 }}>
-                {isAr ? '?????' : 'Update'}
+                {isAr ? 'تحديث' : 'Update'}
               </button>
             </div>
             {project.ragReason ? (
               <p style={{ margin: 0, fontSize: 12, color: '#374151' }}>{project.ragReason}</p>
             ) : (
               <p style={{ margin: 0, fontSize: 11, color: '#94a3b8' }}>
-                {isAr ? '?? ???? ????? ?????' : 'No comment added'}
+                {isAr ? 'لا يوجد تعليق' : 'No comment added'}
               </p>
             )}
           </OverviewCard>
@@ -771,9 +771,9 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {/* Timeline */}
-        <OverviewCard icon="??" title={isAr ? '?????? ??????' : 'Timeline'}>
-          <DetailRow label={isAr ? '????? ?????' : 'Start Date'} value={formatDate(project.startDate, isAr)} />
-          <DetailRow label={isAr ? '????? ????????' : 'End Date'}   value={formatDate(project.endDate, isAr)} />
+        <OverviewCard icon="📅" title={isAr ? 'الجدول الزمني' : 'Timeline'}>
+          <DetailRow label={isAr ? 'تاريخ البدء' : 'Start Date'} value={formatDate(project.startDate, isAr)} />
+          <DetailRow label={isAr ? 'تاريخ الانتهاء' : 'End Date'}   value={formatDate(project.endDate, isAr)} />
           {project.endDate && (() => {
             const days = Math.ceil((toDate(project.endDate)!.getTime() - Date.now()) / 86400000);
             return (
@@ -783,37 +783,37 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
                 color: days < 0 ? '#dc2626' : days < 30 ? '#d97706' : '#374151',
               }}>
                 {days < 0
-                  ? (isAr ? `????? ${Math.abs(days)} ???` : `${Math.abs(days)} days overdue`)
-                  : (isAr ? `${days} ??? ?????` : `${days} days remaining`)}
+                  ? (isAr ? `متأخر ${Math.abs(days)} يوم` : `${Math.abs(days)} days overdue`)
+                  : (isAr ? `${days} يوم متبقٍ` : `${days} days remaining`)}
               </div>
             );
           })()}
         </OverviewCard>
 
         {/* Sponsor */}
-        <OverviewCard icon="?" title={isAr ? '??????' : 'Sponsor'}>
+        <OverviewCard icon="⭐" title={isAr ? 'الراعي' : 'Sponsor'}>
           {sponsor ? (
             <>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-navy)' }}>{sponsor.name}</div>
               <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                {sponsor.role && <span>{sponsor.role} � </span>}
+                {sponsor.role && <span>{sponsor.role} · </span>}
                 <span>{sponsor.email}</span>
               </div>
             </>
           ) : (
             <p style={{ color: '#94a3b8', fontSize: 12, margin: 0 }}>
-              {isAr ? '?? ??????? ???? ???' : 'No sponsor assigned yet'}
+              {isAr ? 'لم يُحدَّد راعٍ بعد' : 'No sponsor assigned yet'}
             </p>
           )}
         </OverviewCard>
 
         {/* Project Manager */}
-        <OverviewCard icon="??" title={isAr ? '???? ???????' : 'Project Manager'}>
+        <OverviewCard icon="👤" title={isAr ? 'مدير المشروع' : 'Project Manager'}>
           {pm ? (
             <div style={{ fontSize: 13, color: 'var(--color-navy)', fontWeight: 500 }}>{pm}</div>
           ) : (
             <p style={{ color: '#94a3b8', fontSize: 12, margin: 0 }}>
-              {isAr ? '?? ??????? ???? ????? ???' : 'No project manager assigned'}
+              {isAr ? 'لم يُعيَّن مدير للمشروع' : 'No project manager assigned'}
             </p>
           )}
         </OverviewCard>
@@ -824,14 +824,14 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
 
         {/* Count cards row */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
-          <CountCard label={isAr ? '???????' : 'Deliverables'} value={deliverableCount} icon="??" />
-          <CountCard label={isAr ? '?????' : 'Risks'} value={openRisks} alert={highRisks > 0} icon="??" />
-          <CountCard label={isAr ? '??????' : 'Decisions'} value={pendingDecs} alert={overdueDecs > 0} icon="?" />
+          <CountCard label={isAr ? 'المخرجات' : 'Deliverables'} value={deliverableCount} icon="📦" />
+          <CountCard label={isAr ? 'المخاطر' : 'Risks'} value={openRisks} alert={highRisks > 0} icon="⚠️" />
+          <CountCard label={isAr ? 'القرارات' : 'Decisions'} value={pendingDecs} alert={overdueDecs > 0} icon="⚖" />
         </div>
 
         {/* High risks preview */}
         {highRisks > 0 && (
-          <OverviewCard icon="??" title={isAr ? '????? ????/?????' : 'High/Critical Risks'} accent="#dc2626">
+          <OverviewCard icon="🔥" title={isAr ? 'المخاطر العالية/الحرجة' : 'High/Critical Risks'} accent="#dc2626">
             {risks
               .filter(r => r.status === 'open' && (r.riskLevel === 'critical' || r.riskLevel === 'high'))
               .slice(0, 3)
@@ -856,7 +856,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
 
         {/* Pending decisions preview */}
         {pendingDecs > 0 && (
-          <OverviewCard icon="?" title={isAr ? '?????? ?????' : 'Pending Decisions'} accent="#d97706">
+          <OverviewCard icon="⏳" title={isAr ? 'قرارات معلّقة' : 'Pending Decisions'} accent="#d97706">
             {decisions
               .filter(d => d.status === 'pending')
               .slice(0, 3)
@@ -870,7 +870,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
                     <span style={{ color: '#374151' }}>{d.title}</span>
                     {overdue && (
                       <span style={{ fontSize: 9, color: '#dc2626', fontWeight: 700, flexShrink: 0 }}>
-                        {isAr ? '?????' : 'OVERDUE'}
+                        {isAr ? 'متأخر' : 'OVERDUE'}
                       </span>
                     )}
                   </div>
@@ -881,10 +881,10 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
 
         {/* Budget if available */}
         {project.budget && (
-          <OverviewCard icon="??" title={isAr ? '?????????' : 'Budget'}>
-            <DetailRow label={isAr ? '??????' : 'Planned'} value={`${project.budget.toFixed(1)} M SAR`} />
+          <OverviewCard icon="💰" title={isAr ? 'الميزانية' : 'Budget'}>
+            <DetailRow label={isAr ? 'مخطط' : 'Planned'} value={`${project.budget.toFixed(1)} M SAR`} />
             {project.actualCost && (
-              <DetailRow label={isAr ? '??????' : 'Actual'} value={`${project.actualCost.toFixed(1)} M SAR`} />
+              <DetailRow label={isAr ? 'الفعلي' : 'Actual'} value={`${project.actualCost.toFixed(1)} M SAR`} />
             )}
           </OverviewCard>
         )}
@@ -919,7 +919,7 @@ function OverviewTab({ project, client, linkedGoals, sponsor, stakeholders,
         />
       </div>
 
-      {/* Sprint 2K: Governance Readiness � full-width row */}
+      {/* Sprint 2K: Governance Readiness — full-width row */}
       <div style={{ gridColumn: '1/-1' }}>
         <ProjectReadinessCard readiness={govReadiness} isAr={isAr} />
       </div>
@@ -933,30 +933,30 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
   if (project.projectContext !== 'client_engagement') return null;
 
   const ENGAGEMENT_META: Record<string, { ar: string; en: string }> = {
-    implementation: { ar: '????? ??????', en: 'Implementation' },
-    advisory:       { ar: '???????',       en: 'Advisory' },
-    internal:       { ar: '?????',         en: 'Internal' },
-    operational:    { ar: '??????',        en: 'Operational' },
-    strategic:      { ar: '?????????',     en: 'Strategic' },
+    implementation: { ar: 'تنفيذ', en: 'Implementation' },
+    advisory:       { ar: 'استشاري',       en: 'Advisory' },
+    internal:       { ar: 'داخلي',         en: 'Internal' },
+    operational:    { ar: 'تشغيلي',        en: 'Operational' },
+    strategic:      { ar: 'استراتيجي',     en: 'Strategic' },
   };
   const DATA_META: Record<string, { ar: string; en: string; color: string }> = {
-    not_started:       { ar: '?? ????',            en: 'Not Started',        color: '#6b7280' },
-    partial:           { ar: '????',               en: 'Partial',            color: '#d97706' },
-    ready_for_import:  { ar: '???? ?????????',     en: 'Ready for Import',   color: '#2563eb' },
-    imported:          { ar: '?? ?????????',        en: 'Imported',           color: '#059669' },
-    validated:         { ar: '?? ??????',           en: 'Validated',          color: '#7c3aed' },
+    not_started:       { ar: 'لم يبدأ',            en: 'Not Started',        color: '#6b7280' },
+    partial:           { ar: 'جزئي',               en: 'Partial',            color: '#d97706' },
+    ready_for_import:  { ar: 'جاهز للاستيراد',     en: 'Ready for Import',   color: '#2563eb' },
+    imported:          { ar: 'مستورد',        en: 'Imported',           color: '#059669' },
+    validated:         { ar: 'تم التحقق',           en: 'Validated',          color: '#7c3aed' },
   };
   const PROD_META: Record<string, { ar: string; en: string; color: string }> = {
-    local_only:              { ar: '???? ???',              en: 'Local Only',              color: '#6b7280' },
-    deployed_pending_review: { ar: '????? � ??? ????????',  en: 'Deployed � Pending Review', color: '#d97706' },
-    deployed_verified:       { ar: '????? � ????',          en: 'Deployed � Verified',     color: '#2563eb' },
-    production_ready:        { ar: '???? ???????',          en: 'Production Ready',        color: '#059669' },
+    local_only:              { ar: 'محلي فقط',              en: 'Local Only',              color: '#6b7280' },
+    deployed_pending_review: { ar: 'تم النشر — بانتظار المراجعة',  en: 'Deployed — Pending Review', color: '#d97706' },
+    deployed_verified:       { ar: 'تم النشر — تم التحقق',          en: 'Deployed — Verified',     color: '#2563eb' },
+    production_ready:        { ar: 'جاهز للإنتاج',          en: 'Production Ready',        color: '#059669' },
   };
   const SRC_META: Record<string, { ar: string; en: string }> = {
-    not_available:    { ar: '??? ????',       en: 'Not Available' },
-    uploaded:         { ar: '?? ?????',       en: 'Uploaded' },
-    manually_entered: { ar: '????? ????',     en: 'Manually Entered' },
-    imported:         { ar: '?? ?????????',   en: 'Imported' },
+    not_available:    { ar: 'غير متاح',       en: 'Not Available' },
+    uploaded:         { ar: 'مرفوع',       en: 'Uploaded' },
+    manually_entered: { ar: 'مُدخل يدوياً',     en: 'Manually Entered' },
+    imported:         { ar: 'مستورد',   en: 'Imported' },
   };
 
   const engType  = ENGAGEMENT_META[project.engagementType  ?? ''];
@@ -977,8 +977,8 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, gridColumn: '1/-1' }}>
       {/* Warning banner */}
       <div style={{ background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 10, padding: '12px 16px', fontSize: 13, color: '#92400e', lineHeight: 1.6 }}>
-        ? {isAr
-          ? '??? ??????? ???? ????? ?????? ?????? ?????? ???? ?????? ????? ????????? ???? ???? ????????? ??????.'
+        ⚠ {isAr
+          ? 'يمثّل هذا المشروع تنفيذ المنصة وتخصيصها للجهة العميلة، وليس مشاريع محفظتها التشغيلية التي سيتم استيرادها لاحقاً.'
           : "This project represents platform implementation/customization for the client entity, not the client's operational portfolio projects, which will be imported later."}
       </div>
 
@@ -986,17 +986,17 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
         {/* Context metadata */}
         <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: '16px 18px' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: 12 }}>
-            ?? {isAr ? '???? ????? ???????' : 'Engagement Context'}
+            🤝 {isAr ? 'سياق الارتباط' : 'Engagement Context'}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {[
-              { label: isAr ? '??? ???????'        : 'Engagement Type',    val: engType  ? (isAr ? engType.ar  : engType.en)  : '�' },
-              { label: isAr ? '?????? ????????'    : 'Data Readiness',    val: dataSt   ? (isAr ? dataSt.ar   : dataSt.en)   : '�', color: dataSt?.color },
-              { label: isAr ? '???? ?????'          : 'Production Status', val: prodSt   ? (isAr ? prodSt.ar   : prodSt.en)   : '�', color: prodSt?.color },
-              { label: isAr ? '???? ????????'       : 'Source Data',       val: srcSt    ? (isAr ? srcSt.ar    : srcSt.en)    : '�' },
-              { label: isAr ? '???????'             : 'Phase',             val: project.implementationPhase   ?? '�' },
-              { label: isAr ? '????????'            : 'Sprint',            val: project.implementationSprint  ?? '�' },
-              { label: isAr ? '?????? ???????'      : 'Linked Entity',     val: project.organizationEntityId  ? `ID: ${project.organizationEntityId.slice(0,8)}�` : (isAr ? '???? ????? ??????' : 'Can be linked later') },
+              { label: isAr ? 'نوع الارتباط'        : 'Engagement Type',    val: engType  ? (isAr ? engType.ar  : engType.en)  : '—' },
+              { label: isAr ? 'جاهزية البيانات'    : 'Data Readiness',    val: dataSt   ? (isAr ? dataSt.ar   : dataSt.en)   : '—', color: dataSt?.color },
+              { label: isAr ? 'حالة الإنتاج'          : 'Production Status', val: prodSt   ? (isAr ? prodSt.ar   : prodSt.en)   : '—', color: prodSt?.color },
+              { label: isAr ? 'بيانات المصدر'       : 'Source Data',       val: srcSt    ? (isAr ? srcSt.ar    : srcSt.en)    : '—' },
+              { label: isAr ? 'المرحلة'             : 'Phase',             val: project.implementationPhase   ?? '—' },
+              { label: isAr ? 'السبرنت'            : 'Sprint',            val: project.implementationSprint  ?? '—' },
+              { label: isAr ? 'الجهة المرتبطة'      : 'Linked Entity',     val: project.organizationEntityId  ? `ID: ${project.organizationEntityId.slice(0,8)}—` : (isAr ? 'يمكن ربطها لاحقاً' : 'Can be linked later') },
             ].map((row, i) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 0', borderBottom: '1px solid var(--color-border)' }}>
                 <span style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>{row.label}</span>
@@ -1010,7 +1010,7 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
         <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: '16px 18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '.06em' }}>
-              ?? {isAr ? '????? ???????' : 'Implementation Checklist'}
+              📋 {isAr ? 'قائمة مهام التنفيذ' : 'Implementation Checklist'}
             </div>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--navy-mid)' }}>{doneCount}/{totalCount}</div>
           </div>
@@ -1025,7 +1025,7 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
                 {items.map(item => (
                   <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '3px 0' }}>
                     <span style={{ fontSize: 14, flexShrink: 0 }}>
-                      {item.status === 'done' ? '?' : item.status === 'in_progress' ? '??' : '?'}
+                      {item.status === 'done' ? '✅' : item.status === 'in_progress' ? '🔄' : '⬜'}
                     </span>
                     <span style={{ fontSize: 11, color: item.status === 'done' ? 'var(--color-text-muted)' : 'var(--navy-mid)', textDecoration: item.status === 'done' ? 'line-through' : 'none', opacity: item.status === 'done' ? 0.7 : 1 }}>
                       {isAr ? item.titleAr : item.titleEn}
@@ -1046,12 +1046,12 @@ function EngagementContextCard({ project, isAr }: { project: Project; isAr: bool
 
 
 const DEL_STATUS_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  defined:             { ar: '????',            en: 'Defined',             bg: '#f1f5f9', color: '#475569' },
-  in_progress:         { ar: '??? ???????',     en: 'In Progress',         bg: '#dbeafe', color: '#1d4ed8' },
-  ready_for_review:    { ar: '???? ????????',  en: 'Ready for Review',    bg: '#fef3c7', color: '#d97706' },
-  under_client_review: { ar: '?????? ??????',   en: 'Client Review',       bg: '#ede9fe', color: '#7c3aed' },
-  accepted:            { ar: '????? ?',         en: 'Accepted ?',          bg: '#dcfce7', color: '#15803d' },
-  rejected:            { ar: '?????',           en: 'Rejected',            bg: '#fee2e2', color: '#dc2626' },
+  defined:             { ar: 'محدد',            en: 'Defined',             bg: '#f1f5f9', color: '#475569' },
+  in_progress:         { ar: 'قيد التنفيذ',     en: 'In Progress',         bg: '#dbeafe', color: '#1d4ed8' },
+  ready_for_review:    { ar: 'جاهز للمراجعة',  en: 'Ready for Review',    bg: '#fef3c7', color: '#d97706' },
+  under_client_review: { ar: 'مراجعة العميل',   en: 'Client Review',       bg: '#ede9fe', color: '#7c3aed' },
+  accepted:            { ar: 'مقبول ✓',         en: 'Accepted ✓',          bg: '#dcfce7', color: '#15803d' },
+  rejected:            { ar: 'مرفوض',           en: 'Rejected',            bg: '#fee2e2', color: '#dc2626' },
 };
 
 function ProjectDeliverablesTab({ deliverables, isAr, orgId, userId, projectId, clientId, onRefresh }: {
@@ -1072,29 +1072,29 @@ function ProjectDeliverablesTab({ deliverables, isAr, orgId, userId, projectId, 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <div>
           <h3 style={{ margin: 0, fontSize: 15, color: 'var(--color-navy)' }}>
-            {isAr ? `????????? (${deliverables.length})` : `Deliverables (${deliverables.length})`}
+            {isAr ? `المخرجات (${deliverables.length})` : `Deliverables (${deliverables.length})`}
           </h3>
           {deliverables.length > 0 && (
             <p style={{ margin: '2px 0 0', fontSize: 11, color: '#64748b' }}>
-              {accepted} {isAr ? '?????' : 'accepted'} � {pending} {isAr ? '????' : 'in progress'}
+              {accepted} {isAr ? 'مقبول' : 'accepted'} · {pending} {isAr ? 'قيد التنفيذ' : 'in progress'}
             </p>
           )}
         </div>
         <button
           onClick={() => router.push(`/deliverables?projectId=${projectId}`)}
           style={btnSec}>
-          {isAr ? '????? ?????????' : 'Manage Deliverables'}
+          {isAr ? 'إدارة المخرجات' : 'Manage Deliverables'}
         </button>
       </div>
 
       {deliverables.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px 20px' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>??</div>
+          <div style={{ fontSize: 36, marginBottom: 12 }}>📦</div>
           <p style={{ color: '#64748b', fontSize: 14, marginBottom: 16 }}>
-            {isAr ? '?? ???? ??????? ???? ???????' : 'No deliverables for this project'}
+            {isAr ? 'لا توجد مخرجات لهذا المشروع' : 'No deliverables for this project'}
           </p>
           <button onClick={() => router.push(`/deliverables?projectId=${projectId}`)} style={btnPri}>
-            {isAr ? '+ ????? ?????' : '+ Add Deliverable'}
+            {isAr ? '+ إضافة مخرج' : '+ Add Deliverable'}
           </button>
         </div>
       ) : (
@@ -1124,20 +1124,20 @@ function ProjectDeliverablesTab({ deliverables, isAr, orgId, userId, projectId, 
                       <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 600, background: sm.bg, color: sm.color }}>
                         {isAr ? sm.ar : sm.en}
                       </span>
-                      {isOverdue && <span style={{ fontSize: 9, color: '#dc2626', fontWeight: 700 }}>{isAr ? '?????' : 'OVERDUE'}</span>}
+                      {isOverdue && <span style={{ fontSize: 9, color: '#dc2626', fontWeight: 700 }}>{isAr ? 'متأخر' : 'OVERDUE'}</span>}
                     </div>
 
                     {/* Due date + criteria progress */}
                     <div style={{ display: 'flex', gap: 12, fontSize: 11, color: '#94a3b8' }}>
                       {d.dueDate && <span>?? {new Date(d.dueDate).toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short' })}</span>}
-                      {total > 0 && <span>? {checked}/{total} {isAr ? '?????' : 'criteria'}</span>}
+                      {total > 0 && <span>? {checked}/{total} {isAr ? 'معايير' : 'criteria'}</span>}
                     </div>
                   </div>
 
                   {/* Accepted sign-off info */}
                   {d.status === 'accepted' && d.signOff && (
                     <div style={{ fontSize: 10, color: '#15803d', textAlign: 'end', flexShrink: 0 }}>
-                      ? {d.signOff.acceptedBy}
+                      ✓ {d.signOff.acceptedBy}
                     </div>
                   )}
                 </div>
@@ -1168,18 +1168,18 @@ function ProjectDeliverablesTab({ deliverables, isAr, orgId, userId, projectId, 
 
 function ComingSoonPlaceholder({ tab, isAr }: { tab: Tab; isAr: boolean }) {
   const LABELS: Record<Tab, { ar: string; en: string; icon: string }> = {
-    overview:     { ar: '???? ????',  en: 'Overview',      icon: '??' },
-    charter:      { ar: '???????',    en: 'Charter',        icon: '??' },
-    deliverables: { ar: '?????????',  en: 'Deliverables',   icon: '??' },
-    tasks:        { ar: '??????',      en: 'Tasks',          icon: '?' },
-    risks:        { ar: '???????',    en: 'Risks',           icon: '??' },
-    decisions:    { ar: '????????',   en: 'Decisions',       icon: '?' },
-    reports:      { ar: '????????',   en: 'Reports',         icon: '??' },
-    benefits:     { ar: '???????',     en: 'Benefits',        icon: '??' },
-    evidence:     { ar: '??????',      en: 'Evidence',        icon: '.' },
+    overview:     { ar: 'نظرة عامة',  en: 'Overview',      icon: '📊' },
+    charter:      { ar: 'الميثاق',    en: 'Charter',        icon: '📜' },
+    deliverables: { ar: 'المخرجات',  en: 'Deliverables',   icon: '📦' },
+    tasks:        { ar: 'المهام',      en: 'Tasks',          icon: '✅' },
+    risks:        { ar: 'المخاطر',    en: 'Risks',           icon: '⚠️' },
+    decisions:    { ar: 'القرارات',   en: 'Decisions',       icon: '⚖' },
+    reports:      { ar: 'التقارير',   en: 'Reports',         icon: '📈' },
+    benefits:     { ar: 'المنافع',     en: 'Benefits',        icon: '💎' },
+    evidence:     { ar: 'الأدلة',      en: 'Evidence',        icon: '.' },
     raci:         { ar: 'RACI',          en: 'RACI',            icon: '.' },
-    standards:    { ar: '????????',     en: 'Standards',       icon: '.' },
-    closure:      { ar: '???????',      en: 'Closure',         icon: '.' },
+    standards:    { ar: 'المعايير',     en: 'Standards',       icon: '.' },
+    closure:      { ar: 'الإغلاق',      en: 'Closure',         icon: '.' },
   };
   const l = LABELS[tab];
   return (
@@ -1192,7 +1192,7 @@ function ComingSoonPlaceholder({ tab, isAr }: { tab: Tab; isAr: boolean }) {
         fontSize: 12, padding: '4px 12px', background: '#f1f5f9',
         borderRadius: 20, color: '#64748b',
       }}>
-        {isAr ? '???? ?? ??????? ??????' : 'Coming in next release'}
+        {isAr ? 'قادم في الإصدار التالي' : 'Coming in next release'}
       </span>
     </div>
   );
@@ -1250,7 +1250,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 function Spinner({ isAr }: { isAr: boolean }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8', fontSize: 14 }}>{isAr ? '??? ???????...' : 'Loading...'}</span>
+      <span style={{ color: '#94a3b8', fontSize: 14 }}>{isAr ? 'جارٍ التحميل...' : 'Loading...'}</span>
     </div>
   );
 }
@@ -1296,29 +1296,29 @@ const btnMiniG: React.CSSProperties = {
 // --- Project Risks Tab --------------------------------------------------------
 
 const RISK_TYPE_META: Record<RiskType, { ar: string; en: string }> = {
-  strategic:     { ar: '?????????',  en: 'Strategic' },
-  operational:   { ar: '??????',     en: 'Operational' },
-  financial:     { ar: '????',        en: 'Financial' },
-  technical:     { ar: '????',        en: 'Technical' },
-  legal:         { ar: '??????',      en: 'Legal' },
-  reputational:  { ar: '????',        en: 'Reputational' },
+  strategic:     { ar: 'استراتيجي',  en: 'Strategic' },
+  operational:   { ar: 'تشغيلي',     en: 'Operational' },
+  financial:     { ar: 'مالي',        en: 'Financial' },
+  technical:     { ar: 'تقني',        en: 'Technical' },
+  legal:         { ar: 'قانوني',      en: 'Legal' },
+  reputational:  { ar: 'سمعة',        en: 'Reputational' },
 };
 
 const RISK_STATUS_META: Record<RiskStatus, { ar: string; en: string; color: string; bg: string }> = {
-  open:      { ar: '?????',    en: 'Open',      color: '#dc2626', bg: '#fee2e2' },
-  mitigated: { ar: '??????',   en: 'Mitigated', color: '#d97706', bg: '#fef3c7' },
-  accepted:  { ar: '?????',    en: 'Accepted',  color: '#6b7280', bg: '#f3f4f6' },
-  closed:    { ar: '????',     en: 'Closed',    color: '#059669', bg: '#d1fae5' },
+  open:      { ar: 'مفتوح',    en: 'Open',      color: '#dc2626', bg: '#fee2e2' },
+  mitigated: { ar: 'تمت المعالجة',   en: 'Mitigated', color: '#d97706', bg: '#fef3c7' },
+  accepted:  { ar: 'مقبول',    en: 'Accepted',  color: '#6b7280', bg: '#f3f4f6' },
+  closed:    { ar: 'مغلق',     en: 'Closed',    color: '#059669', bg: '#d1fae5' },
 };
 
 const LEVEL_META: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  critical: { ar: '???',    en: 'Critical', color: '#7f1d1d', bg: '#fee2e2' },
-  high:     { ar: '????',   en: 'High',     color: '#dc2626', bg: '#fee2e2' },
-  medium:   { ar: '?????',  en: 'Medium',   color: '#d97706', bg: '#fef3c7' },
-  low:      { ar: '?????',  en: 'Low',      color: '#059669', bg: '#d1fae5' },
+  critical: { ar: 'حرج',    en: 'Critical', color: '#7f1d1d', bg: '#fee2e2' },
+  high:     { ar: 'عالٍ',   en: 'High',     color: '#dc2626', bg: '#fee2e2' },
+  medium:   { ar: 'متوسط',  en: 'Medium',   color: '#d97706', bg: '#fef3c7' },
+  low:      { ar: 'منخفض',  en: 'Low',      color: '#059669', bg: '#d1fae5' },
 };
 
-// 5�5 cell color based on prob & impact
+// 5×5 cell color based on prob & impact
 function heatCell(prob: number, imp: number): string {
   const s = prob * imp;
   if (s >= 15) return '#ef4444';
@@ -1379,7 +1379,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
   }
 
   async function handleDelete(riskId: string) {
-    if (!confirm(isAr ? '??? ?????????' : 'Delete this risk?')) return;
+    if (!confirm(isAr ? 'حذف هذا الخطر؟' : 'Delete this risk?')) return;
     setBusy(riskId);
     try {
       await deleteRisk(orgId, riskId, userId);
@@ -1397,10 +1397,10 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
         {[
-          { label: isAr ? '?????? ???????'  : 'Total Risks',   value: risks.length, color: '#0f1f3d' },
-          { label: isAr ? '??????'           : 'Open',          value: open,          color: '#dc2626' },
-          { label: isAr ? '????? / ????'    : 'High / Critical',value: critical,     color: '#d97706' },
-          { label: isAr ? '????? ??????'    : 'Avg Score',     value: avgScore,      color: '#6b7280' },
+          { label: isAr ? 'إجمالي المخاطر'  : 'Total Risks',   value: risks.length, color: '#0f1f3d' },
+          { label: isAr ? 'مفتوح'           : 'Open',          value: open,          color: '#dc2626' },
+          { label: isAr ? 'عالية / حرجة'    : 'High / Critical',value: critical,     color: '#d97706' },
+          { label: isAr ? 'متوسط الدرجة'    : 'Avg Score',     value: avgScore,      color: '#6b7280' },
         ].map(s => (
           <div key={s.label} style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 10, padding: '12px 14px', textAlign: 'center' }}>
             <div style={{ fontSize: 22, fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -1419,13 +1419,13 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
               background: view === v ? '#0f1f3d' : '#fff',
               color: view === v ? '#fff' : '#64748b',
             }}>
-              {v === 'list' ? (isAr ? '?? ?????' : '?? List') : (isAr ? '?? ????? ???????' : '?? Heat Map')}
+              {v === 'list' ? (isAr ? '📋 قائمة' : '📋 List') : (isAr ? '🔥 خريطة حرارية' : '🔥 Heat Map')}
             </button>
           ))}
         </div>
         {canEdit && (
           <button onClick={() => setShowForm(s => !s)} style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {isAr ? '+ ??????' : '+ Risk'}
+            {isAr ? '+ خطر' : '+ Risk'}
           </button>
         )}
       </div>
@@ -1435,30 +1435,30 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
           <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
-            {isAr ? '?? ????? ?????? ?????' : '?? Register New Risk'}
+            {isAr ? '⚠️ تسجيل خطر جديد' : '⚠️ Register New Risk'}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '??? ???????? *' : 'Risk Description (AR) *'}</label>
-              <textarea dir="rtl" rows={2} value={form.descriptionAr} onChange={e => setForm(f => ({ ...f, descriptionAr: e.target.value }))} placeholder={isAr ? '?? ???????? ?????...' : 'Describe the risk...'} style={{ ...inp, resize: 'vertical' }} />
+              <label style={lbl}>{isAr ? 'وصف الخطر (عربي) *' : 'Risk Description (AR) *'}</label>
+              <textarea dir="rtl" rows={2} value={form.descriptionAr} onChange={e => setForm(f => ({ ...f, descriptionAr: e.target.value }))} placeholder={isAr ? 'صف الخطر...' : 'Describe the risk...'} style={{ ...inp, resize: 'vertical' }} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????' : 'Type'}</label>
+              <label style={lbl}>{isAr ? 'النوع' : 'Type'}</label>
               <select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value as RiskType }))} style={inp}>
                 {Object.entries(RISK_TYPE_META).map(([k, v]) => <option key={k} value={k}>{isAr ? v.ar : v.en}</option>)}
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????? *' : 'Owner *'}</label>
-              <input value={form.owner} onChange={e => setForm(f => ({ ...f, owner: e.target.value }))} placeholder={isAr ? '?????...' : 'Name...'} style={inp} />
+              <label style={lbl}>{isAr ? 'المسؤول *' : 'Owner *'}</label>
+              <input value={form.owner} onChange={e => setForm(f => ({ ...f, owner: e.target.value }))} placeholder={isAr ? 'الاسم...' : 'Name...'} style={inp} />
             </div>
-            {/* Probability � Impact sliders */}
+            {/* Probability × Impact sliders */}
             <div>
-              <label style={lbl}>{isAr ? `??????????: ${form.probability}/5` : `Probability: ${form.probability}/5`}</label>
+              <label style={lbl}>{isAr ? `الاحتمالية: ${form.probability}/5` : `Probability: ${form.probability}/5`}</label>
               <input type="range" min={1} max={5} value={form.probability} onChange={e => setForm(f => ({ ...f, probability: +e.target.value }))} style={{ width: '100%' }} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? `?????: ${form.impact}/5` : `Impact: ${form.impact}/5`}</label>
+              <label style={lbl}>{isAr ? `التأثير: ${form.impact}/5` : `Impact: ${form.impact}/5`}</label>
               <input type="range" min={1} max={5} value={form.impact} onChange={e => setForm(f => ({ ...f, impact: +e.target.value }))} style={{ width: '100%' }} />
             </div>
             {/* Live score preview */}
@@ -1468,7 +1468,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
                 const lm = LEVEL_META[level];
                 return (
                   <>
-                    <span style={{ fontSize: 12, color: '#94a3b8' }}>{isAr ? '??????:' : 'Score:'}</span>
+                    <span style={{ fontSize: 12, color: '#94a3b8' }}>{isAr ? 'الدرجة:' : 'Score:'}</span>
                     <span style={{ fontSize: 18, fontWeight: 800, color: lm.color }}>{form.probability * form.impact}</span>
                     <span style={{ fontSize: 12, fontWeight: 600, color: lm.color, background: lm.bg, padding: '2px 10px', borderRadius: 99 }}>
                       {isAr ? lm.ar : lm.en}
@@ -1478,17 +1478,17 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
               })()}
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '??? ???????' : 'Mitigation Plan'}</label>
-              <textarea dir="rtl" rows={2} value={form.mitigationAr ?? ''} onChange={e => setForm(f => ({ ...f, mitigationAr: e.target.value }))} placeholder={isAr ? '??? ??????? ?? ??? ?????????' : 'How will you mitigate this risk?'} style={{ ...inp, resize: 'vertical' }} />
+              <label style={lbl}>{isAr ? 'خطة المعالجة' : 'Mitigation Plan'}</label>
+              <textarea dir="rtl" rows={2} value={form.mitigationAr ?? ''} onChange={e => setForm(f => ({ ...f, mitigationAr: e.target.value }))} placeholder={isAr ? 'كيف ستعالج هذا الخطر؟' : 'How will you mitigate this risk?'} style={{ ...inp, resize: 'vertical' }} />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleCreate} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: saving ? 'not-allowed' : 'pointer' }}>
-              {saving ? '?' : (isAr ? '? ???' : '? Save')}
+              {saving ? '⏳' : (isAr ? '✓ حفظ' : '✓ Save')}
             </button>
           </div>
         </div>
@@ -1498,13 +1498,13 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
       {view === 'heatmap' && (
         <div style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12, padding: 20 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 16 }}>
-            {isAr ? '?? ?????? ??????? (?????????? � ?????)' : '?? Risk Matrix (Probability � Impact)'}
+            {isAr ? '📊 مصفوفة المخاطر (الاحتمالية × التأثير)' : '📊 Risk Matrix (Probability × Impact)'}
           </div>
-          {/* 5�5 Grid */}
+          {/* 5×5 Grid */}
           <div style={{ display: 'inline-block', position: 'relative' }}>
             {/* Y Label */}
             <div style={{ position: 'absolute', insetInlineStart: -28, top: '50%', transform: 'translateY(-50%) rotate(-90deg)', fontSize: 10, color: '#94a3b8', whiteSpace: 'nowrap' }}>
-              {isAr ? '?????????? ?' : '? Probability'}
+              {isAr ? '↑ الاحتمالية' : '↑ Probability'}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,44px)', gap: 3 }}>
               {[5,4,3,2,1].map(prob =>
@@ -1524,7 +1524,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
                           {cellRisks.length}
                         </span>
                       )}
-                      {cellRisks.length === 0 && <span style={{ opacity: 0.3, fontSize: 9 }}>{prob}�{imp}</span>}
+                      {cellRisks.length === 0 && <span style={{ opacity: 0.3, fontSize: 9 }}>{prob}×{imp}</span>}
                     </div>
                   );
                 })
@@ -1532,12 +1532,12 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
             </div>
             {/* X Label */}
             <div style={{ textAlign: 'center', fontSize: 10, color: '#94a3b8', marginTop: 6 }}>
-              {isAr ? '????? ?' : 'Impact ?'}
+              {isAr ? 'التأثير ←' : 'Impact →'}
             </div>
           </div>
           {/* Legend */}
           <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
-            {[['#4ade80', isAr ? '????? (1-3)' : 'Low (1-3)'], ['#fbbf24', isAr ? '????? (4-7)' : 'Medium (4-7)'], ['#f97316', isAr ? '???? (8-14)' : 'High (8-14)'], ['#ef4444', isAr ? '??? (15-25)' : 'Critical (15-25)']].map(([color, label]) => (
+            {[['#4ade80', isAr ? 'منخفض (1-3)' : 'Low (1-3)'], ['#fbbf24', isAr ? 'متوسط (4-7)' : 'Medium (4-7)'], ['#f97316', isAr ? 'عالٍ (8-14)' : 'High (8-14)'], ['#ef4444', isAr ? 'حرج (15-25)' : 'Critical (15-25)']].map(([color, label]) => (
               <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
                 <div style={{ width: 12, height: 12, borderRadius: 3, background: color }} />
                 <span style={{ color: '#64748b' }}>{label}</span>
@@ -1551,9 +1551,9 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
       {view === 'list' && (
         risks.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
-            <div style={{ fontSize: 36, marginBottom: 8 }}>??</div>
-            <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? '?? ???? ????? ?????' : 'No risks registered'}</div>
-            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{canEdit ? (isAr ? '???? "+ ??????" ?????? ??? ??????' : 'Click "+ Risk" to add the first risk') : ''}</div>
+            <div style={{ fontSize: 36, marginBottom: 8 }}>🛡</div>
+            <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? 'لا توجد مخاطر مسجلة' : 'No risks registered'}</div>
+            <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{canEdit ? (isAr ? 'اضغط «+ خطر» لإضافة أول خطر' : 'Click "+ Risk" to add the first risk') : ''}</div>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1582,12 +1582,12 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
                     </div>
                     <div style={{ display: 'flex', gap: 12, marginTop: 4, fontSize: 11, color: '#94a3b8', flexWrap: 'wrap' }}>
                       <span>?? {r.owner}</span>
-                      <span>{isAr ? `????????: ${r.probability}/5` : `P: ${r.probability}/5`}</span>
-                      <span>{isAr ? `???: ${r.impact}/5` : `I: ${r.impact}/5`}</span>
+                      <span>{isAr ? `احتمال: ${r.probability}/5` : `P: ${r.probability}/5`}</span>
+                      <span>{isAr ? `تأثير: ${r.impact}/5` : `I: ${r.impact}/5`}</span>
                     </div>
                     {r.mitigation && (typeof r.mitigation === 'object' ? r.mitigation.ar : r.mitigation) && (
                       <div style={{ fontSize: 11, color: '#64748b', marginTop: 4, fontStyle: 'italic' }}>
-                        ?? {typeof r.mitigation === 'object' ? (isAr ? r.mitigation.ar : r.mitigation.en) : r.mitigation}
+                        🛡 {typeof r.mitigation === 'object' ? (isAr ? r.mitigation.ar : r.mitigation.en) : r.mitigation}
                       </div>
                     )}
                   </div>
@@ -1603,7 +1603,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
                         {Object.entries(RISK_STATUS_META).map(([k, v]) => <option key={k} value={k}>{isAr ? v.ar : v.en}</option>)}
                       </select>
                       <button onClick={() => handleDelete(r.id)} disabled={isBusy} style={{ fontSize: 10, color: '#fca5a5', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'center' }}>
-                        {isBusy ? '?' : (isAr ? '???' : 'Delete')}
+                        {isBusy ? '⏳' : (isAr ? 'حذف' : 'Delete')}
                       </button>
                     </div>
                   )}
@@ -1620,10 +1620,10 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
 // --- Project Decisions Tab ----------------------------------------------------
 
 const DEC_STATUS: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  pending:   { ar: '??????',  en: 'Pending',   color: '#d97706', bg: '#fef3c7' },
-  decided:   { ar: '??',      en: 'Decided',   color: '#059669', bg: '#d1fae5' },
-  deferred:  { ar: '????',   en: 'Deferred',  color: '#6b7280', bg: '#f3f4f6' },
-  cancelled: { ar: '????',   en: 'Cancelled', color: '#dc2626', bg: '#fee2e2' },
+  pending:   { ar: 'معلّق',  en: 'Pending',   color: '#d97706', bg: '#fef3c7' },
+  decided:   { ar: 'تم اتخاذه',      en: 'Decided',   color: '#059669', bg: '#d1fae5' },
+  deferred:  { ar: 'مؤجل',   en: 'Deferred',  color: '#6b7280', bg: '#f3f4f6' },
+  cancelled: { ar: 'ملغى',   en: 'Cancelled', color: '#dc2626', bg: '#fee2e2' },
 };
 
 const BLANK_DEC: CreateDecisionInput = {
@@ -1658,7 +1658,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
   const decided  = decisions.filter(d => d.status === 'decided').length;
 
   function fmtDate(d: Date | unknown): string {
-    if (!d) return '�';
+    if (!d) return '—';
     const dt = d instanceof Date ? d : (typeof (d as any).toDate === 'function' ? (d as any).toDate() : new Date(d as any));
     return dt.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
   }
@@ -1697,7 +1697,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
   }
 
   async function handleCancel(id: string) {
-    if (!confirm(isAr ? '????? ???????' : 'Cancel this decision?')) return;
+    if (!confirm(isAr ? 'إلغاء هذا القرار؟' : 'Cancel this decision?')) return;
     try { await cancelDecision(orgId, id, userId); onRefresh(); }
     catch (e) { alert(String(e)); }
   }
@@ -1711,10 +1711,10 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
         {[
-          { label: isAr ? '??????' : 'Total',    value: decisions.length, color: '#0f1f3d' },
-          { label: isAr ? '??????' : 'Pending',   value: pending,          color: '#d97706' },
-          { label: isAr ? '??????' : 'Overdue',  value: overdue_,         color: '#dc2626' },
-          { label: isAr ? '?? ??????' : 'Decided',value: decided,          color: '#059669' },
+          { label: isAr ? 'الإجمالي' : 'Total',    value: decisions.length, color: '#0f1f3d' },
+          { label: isAr ? 'معلّق' : 'Pending',   value: pending,          color: '#d97706' },
+          { label: isAr ? 'متأخرة' : 'Overdue',  value: overdue_,         color: '#dc2626' },
+          { label: isAr ? 'تم اتخاذه' : 'Decided',value: decided,          color: '#059669' },
         ].map(s => (
           <div key={s.label} style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 10, padding: '12px 14px', textAlign: 'center' }}>
             <div style={{ fontSize: 22, fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -1727,7 +1727,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         {canEdit && (
           <button onClick={() => setShowForm(s => !s)} style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {isAr ? '+ ????' : '+ Decision'}
+            {isAr ? '+ قرار' : '+ Decision'}
           </button>
         )}
       </div>
@@ -1737,50 +1737,50 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
           <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
-            {isAr ? '? ???? ????' : '? New Decision'}
+            {isAr ? '➕ قرار جديد' : '➕ New Decision'}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
-              <label style={lbl}>{isAr ? '??????? *' : 'Title (AR) *'}</label>
-              <input dir="rtl" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder={isAr ? '????? ????...' : 'Clear title...'} style={inp} />
+              <label style={lbl}>{isAr ? 'العنوان (عربي) *' : 'Title (AR) *'}</label>
+              <input dir="rtl" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder={isAr ? 'عنوان واضح...' : 'Clear title...'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????? (EN)' : 'Title (EN)'}</label>
+              <label style={lbl}>{isAr ? 'العنوان (إنجليزي)' : 'Title (EN)'}</label>
               <input dir="ltr" value={form.titleEn ?? ''} onChange={e => setForm(f => ({ ...f, titleEn: e.target.value }))} placeholder="Decision title..." style={inp} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '?????? *' : 'Context *'}</label>
-              <textarea rows={2} value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} placeholder={isAr ? '????? ????? ??? ???????' : 'Why is this decision needed?'} style={{ ...inp, resize: 'vertical' }} />
+              <label style={lbl}>{isAr ? 'السياق *' : 'Context *'}</label>
+              <textarea rows={2} value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} placeholder={isAr ? 'لماذا يلزم هذا القرار؟' : 'Why is this decision needed?'} style={{ ...inp, resize: 'vertical' }} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '????????' : 'Approver'}</label>
+              <label style={lbl}>{isAr ? 'المعتمِد' : 'Approver'}</label>
               <input value={form.approver} onChange={e => setForm(f => ({ ...f, approver: e.target.value }))} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '????? ??????' : 'Required By'}</label>
+              <label style={lbl}>{isAr ? 'مطلوب بحلول' : 'Required By'}</label>
               <input type="date" value={form.requiredByDateStr} onChange={e => setForm(f => ({ ...f, requiredByDateStr: e.target.value }))} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????' : 'Impact'}</label>
+              <label style={lbl}>{isAr ? 'التأثير' : 'Impact'}</label>
               <select value={form.impact} onChange={e => setForm(f => ({ ...f, impact: e.target.value }))} style={inp}>
-                <option value="low">{isAr ? '?????' : 'Low'}</option>
-                <option value="medium">{isAr ? '?????' : 'Medium'}</option>
-                <option value="high">{isAr ? '????' : 'High'}</option>
-                <option value="critical">{isAr ? '???' : 'Critical'}</option>
+                <option value="low">{isAr ? 'منخفض' : 'Low'}</option>
+                <option value="medium">{isAr ? 'متوسط' : 'Medium'}</option>
+                <option value="high">{isAr ? 'عالٍ' : 'High'}</option>
+                <option value="critical">{isAr ? 'حرج' : 'Critical'}</option>
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '???????' : 'Recommendation'}</label>
+              <label style={lbl}>{isAr ? 'التوصية' : 'Recommendation'}</label>
               <input value={form.recommendation ?? ''} onChange={e => setForm(f => ({ ...f, recommendation: e.target.value }))} style={inp} />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleCreate} disabled={saving || !form.title.trim()} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-              {saving ? '?' : (isAr ? '? ???' : '? Save')}
+              {saving ? '⏳' : (isAr ? '✓ حفظ' : '✓ Save')}
             </button>
           </div>
         </div>
@@ -1789,9 +1789,9 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
       {/* Decision list */}
       {decisions.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
-          <div style={{ fontSize: 36, marginBottom: 8 }}>?</div>
-          <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? '?? ???? ?????? ?????? ???? ???????' : 'No decisions linked to this project'}</div>
-          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? '???? "+ ????" ?????? ????' : 'Click "+ Decision" to add one'}</div>}
+          <div style={{ fontSize: 36, marginBottom: 8 }}>⚖</div>
+          <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? 'لا توجد قرارات مرتبطة بهذا المشروع' : 'No decisions linked to this project'}</div>
+          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? 'اضغط «+ قرار» لإضافة قرار' : 'Click "+ Decision" to add one'}</div>}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1803,7 +1803,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
                 <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                   {/* Status + overdue */}
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                    {over && <span style={{ fontSize: 10, fontWeight: 700, color: '#dc2626', background: '#fee2e2', padding: '2px 7px', borderRadius: 99 }}>? {isAr ? '?????' : 'Overdue'}</span>}
+                    {over && <span style={{ fontSize: 10, fontWeight: 700, color: '#dc2626', background: '#fee2e2', padding: '2px 7px', borderRadius: 99 }}>? {isAr ? 'متأخرة' : 'Overdue'}</span>}
                     <span style={{ fontSize: 11, fontWeight: 600, color: sm.color, background: sm.bg, padding: '2px 8px', borderRadius: 99 }}>{isAr ? sm.ar : sm.en}</span>
                   </div>
                   {/* Title + meta */}
@@ -1816,7 +1816,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
                     </div>
                     {d.status === 'decided' && d.decision && (
                       <div style={{ marginTop: 6, background: '#d1fae5', borderRadius: 6, padding: '4px 10px', fontSize: 12, color: '#065f46', fontWeight: 600 }}>
-                        ? {d.decision}
+                        ✓ {d.decision}
                       </div>
                     )}
                   </div>
@@ -1825,15 +1825,15 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
                     <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
                       <button onClick={() => { setShowClose(d.id); setCloseForm({ decision: '', rationale: '', decidedBy: '' }); }}
                         style={{ padding: '4px 10px', fontSize: 11, fontWeight: 600, background: '#d1fae5', color: '#059669', border: '1px solid #059669', borderRadius: 6, cursor: 'pointer' }}>
-                        {isAr ? '? ????' : '? Decide'}
+                        {isAr ? '⚖ اتخاذ القرار' : '⚖ Decide'}
                       </button>
                       <button onClick={() => handleDefer(d.id)}
                         style={{ padding: '4px 10px', fontSize: 11, fontWeight: 600, background: '#f3f4f6', color: '#6b7280', border: '1px solid #d1d5db', borderRadius: 6, cursor: 'pointer' }}>
-                        {isAr ? '?' : '?'}
+                        {isAr ? '⏸' : '⏸'}
                       </button>
                       <button onClick={() => handleCancel(d.id)}
                         style={{ padding: '4px 10px', fontSize: 11, fontWeight: 600, background: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca', borderRadius: 6, cursor: 'pointer' }}>
-                        {isAr ? '?' : '?'}
+                        {isAr ? '✕' : '✕'}
                       </button>
                     </div>
                   )}
@@ -1844,24 +1844,24 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
                   <div style={{ padding: '12px 16px', background: '#f0fdf4', borderTop: '1px solid #86efac' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
                       <div>
-                        <label style={lbl}>{isAr ? '?????? ?????? *' : 'Decision *'}</label>
+                        <label style={lbl}>{isAr ? 'القرار *' : 'Decision *'}</label>
                         <input value={closeForm.decision} onChange={e => setCloseForm(f => ({ ...f, decision: e.target.value }))} style={inp} />
                       </div>
                       <div>
-                        <label style={lbl}>{isAr ? '?????????' : 'Decided By'}</label>
+                        <label style={lbl}>{isAr ? 'اتخذه' : 'Decided By'}</label>
                         <input value={closeForm.decidedBy} onChange={e => setCloseForm(f => ({ ...f, decidedBy: e.target.value }))} style={inp} />
                       </div>
                       <div style={{ gridColumn: '1/-1' }}>
-                        <label style={lbl}>{isAr ? '??????' : 'Rationale'}</label>
+                        <label style={lbl}>{isAr ? 'المبررات' : 'Rationale'}</label>
                         <input value={closeForm.rationale} onChange={e => setCloseForm(f => ({ ...f, rationale: e.target.value }))} style={inp} />
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                       <button onClick={() => setShowClose(null)} style={{ padding: '6px 14px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 6, cursor: 'pointer', color: '#4a5673' }}>
-                        {isAr ? '?????' : 'Cancel'}
+                        {isAr ? 'إلغاء' : 'Cancel'}
                       </button>
                       <button onClick={() => handleClose(d.id)} disabled={saving || !closeForm.decision.trim()} style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#059669', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
-                        {saving ? '?' : (isAr ? '? ?????' : '? Confirm')}
+                        {saving ? '⏳' : (isAr ? '✓ تأكيد' : '✓ Confirm')}
                       </button>
                     </div>
                   </div>
@@ -1883,26 +1883,26 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
 // --- Project Benefits Tab (Sprint 2E) -----------------------------------------
 
 const BENEFIT_STATUS_CFG: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  planned:             { ar: '????',          en: 'Planned',             color: '#6b7280', bg: '#f3f4f6' },
-  in_progress:         { ar: '????',           en: 'In Progress',         color: '#2563eb', bg: '#dbeafe' },
-  realized:            { ar: '???? ?',         en: 'Realized ?',          color: '#059669', bg: '#d1fae5' },
-  partially_realized:  { ar: '???? ??????',   en: 'Partially Realized',  color: '#d97706', bg: '#fef3c7' },
-  not_realized:        { ar: '?? ?????',       en: 'Not Realized',        color: '#dc2626', bg: '#fee2e2' },
-  cancelled:           { ar: '????',           en: 'Cancelled',           color: '#94a3b8', bg: '#f1f5f9' },
+  planned:             { ar: 'مخطط',          en: 'Planned',             color: '#6b7280', bg: '#f3f4f6' },
+  in_progress:         { ar: 'قيد التنفيذ',           en: 'In Progress',         color: '#2563eb', bg: '#dbeafe' },
+  realized:            { ar: 'متحققة ✓',         en: 'Realized ✓',          color: '#059669', bg: '#d1fae5' },
+  partially_realized:  { ar: 'متحققة جزئياً',   en: 'Partially Realized',  color: '#d97706', bg: '#fef3c7' },
+  not_realized:        { ar: 'غير متحققة',       en: 'Not Realized',        color: '#dc2626', bg: '#fee2e2' },
+  cancelled:           { ar: 'ملغى',           en: 'Cancelled',           color: '#94a3b8', bg: '#f1f5f9' },
   // Legacy compat
-  tracking:            { ar: '????',           en: 'Tracking',            color: '#d97706', bg: '#fef3c7' },
-  achieved:            { ar: '????',           en: 'Achieved',            color: '#059669', bg: '#d1fae5' },
-  not_achieved:        { ar: '?? ?????',       en: 'Not Achieved',        color: '#dc2626', bg: '#fee2e2' },
+  tracking:            { ar: 'قيد المتابعة',           en: 'Tracking',            color: '#d97706', bg: '#fef3c7' },
+  achieved:            { ar: 'تحققت',           en: 'Achieved',            color: '#059669', bg: '#d1fae5' },
+  not_achieved:        { ar: 'لم تتحقق',       en: 'Not Achieved',        color: '#dc2626', bg: '#fee2e2' },
 };
 
 const BENEFIT_CATEGORY_CFG: Record<string, { ar: string; en: string; color: string }> = {
-  financial:      { ar: '????',           en: 'Financial',      color: '#c9983a' },
-  operational:    { ar: '??????',         en: 'Operational',    color: '#2563eb' },
-  customer:       { ar: '???? ???????',   en: 'Customer',       color: '#7c3aed' },
-  compliance:     { ar: '??????',          en: 'Compliance',     color: '#059669' },
-  risk_reduction: { ar: '????? ???????', en: 'Risk Reduction',  color: '#dc2626' },
-  capability:     { ar: '?????',           en: 'Capability',     color: '#0f766e' },
-  other:          { ar: '????',            en: 'Other',          color: '#6b7280' },
+  financial:      { ar: 'مالي',           en: 'Financial',      color: '#c9983a' },
+  operational:    { ar: 'تشغيلي',         en: 'Operational',    color: '#2563eb' },
+  customer:       { ar: 'العملاء',   en: 'Customer',       color: '#7c3aed' },
+  compliance:     { ar: 'الامتثال',          en: 'Compliance',     color: '#059669' },
+  risk_reduction: { ar: 'خفض المخاطر', en: 'Risk Reduction',  color: '#dc2626' },
+  capability:     { ar: 'القدرات',           en: 'Capability',     color: '#0f766e' },
+  other:          { ar: 'أخرى',            en: 'Other',          color: '#6b7280' },
 };
 
 const BLANK_BENEFIT: CreateBenefitInput = {
@@ -1950,7 +1950,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
     : 0;
 
   async function handleCreate() {
-    if (!form.name.trim()) { setFormError(isAr ? '??? ??????? ?????' : 'Benefit name is required'); return; }
+    if (!form.name.trim()) { setFormError(isAr ? 'اسم المنفعة مطلوب' : 'Benefit name is required'); return; }
     setSaving(true); setFormError('');
     try {
       const id = await createBenefit(orgId, userId, { ...form, projectId });
@@ -1969,7 +1969,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_BENEFIT });
-    } catch { setFormError(isAr ? '??? ?????' : 'Save failed'); }
+    } catch { setFormError(isAr ? 'فشل الحفظ' : 'Save failed'); }
     finally { setSaving(false); }
   }
 
@@ -1978,7 +1978,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 
   if (loading) return (
     <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-      {isAr ? '??? ???????...' : 'Loading...'}
+      {isAr ? 'جارٍ التحميل...' : 'Loading...'}
     </div>
   );
 
@@ -1988,10 +1988,10 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
         {[
-          { label: isAr ? '?????? ???????' : 'Total Benefits', value: benefits.length, color: '#0f1f3d' },
-          { label: isAr ? '?????' : 'Realized',          value: realized,   color: '#059669' },
-          { label: isAr ? '?????' : 'In Progress',       value: inProgress, color: '#2563eb' },
-          { label: isAr ? '????? ??????' : 'Avg Progress', value: `${avgActual}%`, color: '#d97706' },
+          { label: isAr ? 'إجمالي المنافع' : 'Total Benefits', value: benefits.length, color: '#0f1f3d' },
+          { label: isAr ? 'متحققة' : 'Realized',          value: realized,   color: '#059669' },
+          { label: isAr ? 'قيد التنفيذ' : 'In Progress',       value: inProgress, color: '#2563eb' },
+          { label: isAr ? 'متوسط التقدم' : 'Avg Progress', value: `${avgActual}%`, color: '#d97706' },
         ].map(s => (
           <div key={s.label} style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 10, padding: '12px 14px', textAlign: 'center' }}>
             <div style={{ fontSize: 22, fontWeight: 800, color: s.color }}>{s.value}</div>
@@ -2005,7 +2005,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         {canEdit && (
           <button onClick={() => { setShowForm(s => !s); setFormError(''); }}
             style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {isAr ? '+ ?????' : '+ Benefit'}
+            {isAr ? '+ منفعة' : '+ Benefit'}
           </button>
         )}
       </div>
@@ -2015,16 +2015,16 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         <div style={{ background: '#f8fff8', border: '1px solid #86efac', borderRadius: 12, padding: 18 }}>
           <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
-            ?? {isAr ? '????? ????? ?????' : 'Register New Benefit'}
+            💎 {isAr ? 'تسجيل منفعة جديدة' : 'Register New Benefit'}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '??? ??????? *' : 'Benefit Name *'}</label>
+              <label style={lbl}>{isAr ? 'اسم المنفعة *' : 'Benefit Name *'}</label>
               <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                placeholder={isAr ? '????: ????? ?????? ??????? ????? 20%' : 'e.g. Reduce operational costs by 20%'} style={inp} />
+                placeholder={isAr ? 'مثال: خفض التكاليف التشغيلية بنسبة 20%' : 'e.g. Reduce operational costs by 20%'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '???????' : 'Category'}</label>
+              <label style={lbl}>{isAr ? 'الفئة' : 'Category'}</label>
               <select value={form.category ?? 'other'} onChange={e => setForm(f => ({ ...f, category: e.target.value as Benefit['category'] }))} style={inp}>
                 {Object.entries(BENEFIT_CATEGORY_CFG).map(([k, v]) => (
                   <option key={k} value={k}>{isAr ? v.ar : v.en}</option>
@@ -2032,7 +2032,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????' : 'Status'}</label>
+              <label style={lbl}>{isAr ? 'الحالة' : 'Status'}</label>
               <select value={form.status ?? 'planned'} onChange={e => setForm(f => ({ ...f, status: e.target.value as Benefit['status'] }))} style={inp}>
                 {['planned','in_progress','realized','partially_realized','not_realized','cancelled'].map(s => {
                   const cfg = BENEFIT_STATUS_CFG[s];
@@ -2041,41 +2041,41 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? ????????' : 'Baseline Value'}</label>
+              <label style={lbl}>{isAr ? 'القيمة الأساسية' : 'Baseline Value'}</label>
               <input type="number" value={form.baselineValue ?? ''} onChange={e => setForm(f => ({ ...f, baselineValue: Number(e.target.value) }))} style={inp} placeholder="0" min="0" />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? ?????????' : 'Target Value'}</label>
+              <label style={lbl}>{isAr ? 'القيمة المستهدفة' : 'Target Value'}</label>
               <input type="number" value={form.targetValue ?? ''} onChange={e => setForm(f => ({ ...f, targetValue: Number(e.target.value) }))} style={inp} placeholder="0" min="0" />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? ???????' : 'Actual Value'}</label>
+              <label style={lbl}>{isAr ? 'القيمة الفعلية' : 'Actual Value'}</label>
               <input type="number" value={form.actualValue ?? ''} onChange={e => setForm(f => ({ ...f, actualValue: Number(e.target.value) }))} style={inp} placeholder="0" min="0" />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????' : 'Unit'}</label>
+              <label style={lbl}>{isAr ? 'الوحدة' : 'Unit'}</label>
               <input value={form.unit ?? ''} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
-                placeholder={isAr ? '????: ????? %? ????' : 'e.g. SAR, %, hours'} style={inp} />
+                placeholder={isAr ? 'مثال: ريال، %، ساعات' : 'e.g. SAR, %, hours'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????' : 'Owner'}</label>
+              <label style={lbl}>{isAr ? 'المسؤول' : 'Owner'}</label>
               <input value={form.ownerName ?? ''} onChange={e => setForm(f => ({ ...f, ownerName: e.target.value }))}
-                placeholder={isAr ? '??? ??????' : 'Owner name'} style={inp} />
+                placeholder={isAr ? 'اسم المسؤول' : 'Owner name'} style={inp} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '???????' : 'Notes'}</label>
+              <label style={lbl}>{isAr ? 'ملاحظات' : 'Notes'}</label>
               <input value={form.notes ?? ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                placeholder={isAr ? '??????? ??????...' : 'Additional notes...'} style={inp} />
+                placeholder={isAr ? 'ملاحظات إضافية...' : 'Additional notes...'} style={inp} />
             </div>
           </div>
           {formError && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>?? {formError}</p>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleCreate} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#059669', color: '#fff', border: 'none', borderRadius: 7, cursor: saving ? 'not-allowed' : 'pointer' }}>
-              {saving ? '?' : (isAr ? '? ???' : '? Save')}
+              {saving ? '⏳' : (isAr ? '✓ حفظ' : '✓ Save')}
             </button>
           </div>
         </div>
@@ -2084,14 +2084,14 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Benefits list */}
       {benefits.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
-          <div style={{ fontSize: 36, marginBottom: 8 }}>??</div>
-          <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? '?? ???? ????? ?????? ???? ???????' : 'No benefits linked to this project'}</div>
-          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? '???? "+ ?????" ?????? ??? ?????' : 'Click "+ Benefit" to register the first benefit'}</div>}
+          <div style={{ fontSize: 36, marginBottom: 8 }}>💎</div>
+          <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>{isAr ? 'لا توجد منافع مرتبطة بهذا المشروع' : 'No benefits linked to this project'}</div>
+          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? 'اضغط «+ منفعة» لتسجيل أول منفعة' : 'Click "+ Benefit" to register the first benefit'}</div>}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {benefits.map(b => {
-            const nameDisplay  = b.name || b.description?.ar || b.description?.en || '�';
+            const nameDisplay  = b.name || b.description?.ar || b.description?.en || '—';
             const baselineDisp = b.baselineValue ?? b.baseline ?? 0;
             const targetDisp   = b.targetValue   ?? b.target   ?? 0;
             const actualDisp   = b.actualValue   ?? b.actual   ?? 0;
@@ -2115,15 +2115,15 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
                     </div>
                     {(b.owner || b.ownerName) && (
                       <div style={{ fontSize: 11, color: '#64748b', marginBottom: 6 }}>
-                        ?? {b.ownerName || b.owner}
+                        👤 {b.ownerName || b.owner}
                       </div>
                     )}
                     {/* Values grid */}
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginBottom: 8, padding: '8px 0', borderTop: '1px solid #f1f5f9', borderBottom: '1px solid #f1f5f9' }}>
                       {[
-                        [isAr ? '??????' : 'Baseline', baselineDisp],
-                        [isAr ? '????????' : 'Target', targetDisp],
-                        [isAr ? '??????' : 'Actual', actualDisp],
+                        [isAr ? 'الأساس' : 'Baseline', baselineDisp],
+                        [isAr ? 'المستهدف' : 'Target', targetDisp],
+                        [isAr ? 'الفعلي' : 'Actual', actualDisp],
                       ].map(([label, val]) => (
                         <div key={label as string} style={{ textAlign: 'center' }}>
                           <div style={{ fontSize: 9, color: '#94a3b8', marginBottom: 2 }}>{label}</div>
@@ -2135,7 +2135,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
                     </div>
                     {/* Progress bar */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
-                      <span style={{ color: '#94a3b8' }}>{isAr ? '?????? ??? ?????' : 'Progress to target'}</span>
+                      <span style={{ color: '#94a3b8' }}>{isAr ? 'التقدم نحو المستهدف' : 'Progress to target'}</span>
                       <span style={{ fontWeight: 700, color: catCfg.color }}>{pct}%</span>
                     </div>
                     <div style={{ height: 5, background: '#e2e8f4', borderRadius: 3, overflow: 'hidden' }}>
@@ -2161,22 +2161,22 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 // --- Project Evidence Tab (Sprint 2F) -----------------------------------------
 
 const EVTYPE_CFG: Record<string, { ar: string; en: string; icon: string; color: string }> = {
-  document:        { ar: '?????',          en: 'Document',        icon: '??', color: '#2563eb' },
-  link:            { ar: '????',            en: 'Link',            icon: '??', color: '#7c3aed' },
-  note:            { ar: '??????',          en: 'Note',            icon: '??', color: '#6b7280' },
-  approval:        { ar: '??????',          en: 'Approval',        icon: '?', color: '#059669' },
-  meeting_minutes: { ar: '???? ??????',     en: 'Meeting Minutes', icon: '???', color: '#d97706' },
-  report:          { ar: '?????',           en: 'Report',          icon: '??', color: '#0f766e' },
-  screenshot:      { ar: '???? ????',       en: 'Screenshot',      icon: '???', color: '#dc2626' },
-  other:           { ar: '????',            en: 'Other',           icon: '??', color: '#94a3b8' },
+  document:        { ar: 'مستند',          en: 'Document',        icon: '📄', color: '#2563eb' },
+  link:            { ar: 'رابط',            en: 'Link',            icon: '🔗', color: '#7c3aed' },
+  note:            { ar: 'ملاحظة',          en: 'Note',            icon: '📝', color: '#6b7280' },
+  approval:        { ar: 'اعتماد',          en: 'Approval',        icon: '✅', color: '#059669' },
+  meeting_minutes: { ar: 'محضر اجتماع',     en: 'Meeting Minutes', icon: '🗓️', color: '#d97706' },
+  report:          { ar: 'تقرير',           en: 'Report',          icon: '📊', color: '#0f766e' },
+  screenshot:      { ar: 'لقطة شاشة',       en: 'Screenshot',      icon: '🖼️', color: '#dc2626' },
+  other:           { ar: 'أخرى',            en: 'Other',           icon: '📎', color: '#94a3b8' },
 };
 
 const EVSTATUS_CFG: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  draft:     { ar: '?????',    en: 'Draft',     color: '#6b7280', bg: '#f3f4f6' },
-  submitted: { ar: '??????',   en: 'Submitted', color: '#2563eb', bg: '#dbeafe' },
-  accepted:  { ar: '????? ?',  en: 'Accepted',  color: '#059669', bg: '#d1fae5' },
-  rejected:  { ar: '?????',   en: 'Rejected',  color: '#dc2626', bg: '#fee2e2' },
-  archived:  { ar: '?????',   en: 'Archived',  color: '#94a3b8', bg: '#f1f5f9' },
+  draft:     { ar: 'مسودة',    en: 'Draft',     color: '#6b7280', bg: '#f3f4f6' },
+  submitted: { ar: 'مُقدَّم',   en: 'Submitted', color: '#2563eb', bg: '#dbeafe' },
+  accepted:  { ar: 'مقبول',  en: 'Accepted',  color: '#059669', bg: '#d1fae5' },
+  rejected:  { ar: 'مرفوض',   en: 'Rejected',  color: '#dc2626', bg: '#fee2e2' },
+  archived:  { ar: 'مؤرشف',   en: 'Archived',  color: '#94a3b8', bg: '#f1f5f9' },
 };
 
 const BLANK_EV: CreateEvidenceItemInput = {
@@ -2212,7 +2212,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
   }, [orgId, projectId]);
 
   async function handleCreate() {
-    if (!form.title.trim()) { setFormError(isAr ? '??????? ?????' : 'Title is required'); return; }
+    if (!form.title.trim()) { setFormError(isAr ? 'العنوان مطلوب' : 'Title is required'); return; }
     setSaving(true); setFormError('');
     try {
       const id = await createEvidenceItem(orgId, userId, { ...form, targetType: 'project', targetId: projectId });
@@ -2228,7 +2228,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_EV, targetId: projectId });
-    } catch { setFormError(isAr ? '??? ?????' : 'Save failed'); }
+    } catch { setFormError(isAr ? 'فشل الحفظ' : 'Save failed'); }
     finally { setSaving(false); }
   }
 
@@ -2237,7 +2237,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 
   if (loading) return (
     <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-      {isAr ? '??? ???????...' : 'Loading...'}
+      {isAr ? 'جارٍ التحميل...' : 'Loading...'}
     </div>
   );
 
@@ -2248,18 +2248,18 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-            ?? {isAr ? `???? ??????? (${items.length})` : `Project Evidence (${items.length})`}
+            📁 {isAr ? `أدلة المشروع (${items.length})` : `Project Evidence (${items.length})`}
           </h3>
           <p style={{ margin: '3px 0 0', fontSize: 11, color: '#64748b' }}>
             {isAr
-              ? '?????? ?????????? ???????? ??????? ???? ???????'
+              ? 'الأدلة والمستندات والمراجع الداعمة لهذا المشروع'
               : 'Supporting evidence, documents, and references for this project'}
           </p>
         </div>
         {canEdit && (
           <button onClick={() => { setShowForm(s => !s); setFormError(''); }}
             style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {isAr ? '+ ????' : '+ Evidence'}
+            {isAr ? '+ دليل' : '+ Evidence'}
           </button>
         )}
       </div>
@@ -2269,16 +2269,16 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
           <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
-            ?? {isAr ? '????? ???? ????' : 'Add New Evidence'}
+            📎 {isAr ? 'إضافة دليل جديد' : 'Add New Evidence'}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '????? ?????? *' : 'Evidence Title *'}</label>
+              <label style={lbl}>{isAr ? 'عنوان الدليل *' : 'Evidence Title *'}</label>
               <input value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))}
-                placeholder={isAr ? '????: ???? ?????? ????? ???????' : 'e.g. Project kickoff meeting minutes'} style={inp} />
+                placeholder={isAr ? 'مثال: محضر اجتماع انطلاق المشروع' : 'e.g. Project kickoff meeting minutes'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??? ??????' : 'Evidence Type'}</label>
+              <label style={lbl}>{isAr ? 'نوع الدليل' : 'Evidence Type'}</label>
               <select value={form.evidenceType ?? 'document'} onChange={e => setForm(f => ({ ...f, evidenceType: e.target.value as EvidenceItem['evidenceType'] }))} style={inp}>
                 {Object.entries(EVTYPE_CFG).map(([k, v]) => (
                   <option key={k} value={k}>{v.icon} {isAr ? v.ar : v.en}</option>
@@ -2286,7 +2286,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??????' : 'Status'}</label>
+              <label style={lbl}>{isAr ? 'الحالة' : 'Status'}</label>
               <select value={form.status ?? 'draft'} onChange={e => setForm(f => ({ ...f, status: e.target.value as EvidenceItem['status'] }))} style={inp}>
                 {Object.entries(EVSTATUS_CFG).map(([k, v]) => (
                   <option key={k} value={k}>{isAr ? v.ar : v.en}</option>
@@ -2294,35 +2294,35 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
               </select>
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? (URL)' : 'Link / URL'}</label>
+              <label style={lbl}>{isAr ? 'الرابط / URL' : 'Link / URL'}</label>
               <input value={form.url ?? ''} onChange={e => setForm(f => ({ ...f, url: e.target.value }))}
                 placeholder="https://..." style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??? ??????' : 'Reference Code'}</label>
+              <label style={lbl}>{isAr ? 'الرمز المرجعي' : 'Reference Code'}</label>
               <input value={form.referenceCode ?? ''} onChange={e => setForm(f => ({ ...f, referenceCode: e.target.value }))}
-                placeholder={isAr ? '????: DOC-001' : 'e.g. DOC-001'} style={inp} />
+                placeholder={isAr ? 'مثال: DOC-001' : 'e.g. DOC-001'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? / ??????' : 'Owner'}</label>
+              <label style={lbl}>{isAr ? 'المسؤول' : 'Owner'}</label>
               <input value={form.ownerName ?? ''} onChange={e => setForm(f => ({ ...f, ownerName: e.target.value }))}
-                placeholder={isAr ? '??? ???????' : 'Owner name'} style={inp} />
+                placeholder={isAr ? 'اسم المسؤول' : 'Owner name'} style={inp} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '?????' : 'Description'}</label>
+              <label style={lbl}>{isAr ? 'الوصف' : 'Description'}</label>
               <input value={form.description ?? ''} onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                placeholder={isAr ? '??? ????? ??????...' : 'Brief description of the evidence...'} style={inp} />
+                placeholder={isAr ? 'وصف مختصر للدليل...' : 'Brief description of the evidence...'} style={inp} />
             </div>
           </div>
           {formError && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>?? {formError}</p>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleCreate} disabled={saving}
               style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: saving ? 'not-allowed' : 'pointer' }}>
-              {saving ? '?' : (isAr ? '? ???' : '? Save')}
+              {saving ? '⏳' : (isAr ? '✓ حفظ' : '✓ Save')}
             </button>
           </div>
         </div>
@@ -2331,12 +2331,12 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Empty */}
       {items.length === 0 && !showForm && (
         <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
-          <div style={{ fontSize: 36, marginBottom: 8 }}>??</div>
+          <div style={{ fontSize: 36, marginBottom: 8 }}>📁</div>
           <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>
-            {isAr ? '?? ???? ???? ?????? ???? ???????' : 'No evidence linked to this project'}
+            {isAr ? 'لا توجد أدلة مرتبطة بهذا المشروع' : 'No evidence linked to this project'}
           </div>
           {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-            {isAr ? '???? "+ ????" ?????? ???? ???' : 'Click "+ Evidence" to add the first item'}
+            {isAr ? 'اضغط «+ دليل» لإضافة أول عنصر' : 'Click "+ Evidence" to add the first item'}
           </div>}
         </div>
       )}
@@ -2367,7 +2367,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
                     {ev.url && (
                       <a href={ev.url} target="_blank" rel="noopener noreferrer"
                         style={{ color: '#2563eb', textDecoration: 'none', fontSize: 11 }}>
-                        ?? {isAr ? '??? ??????' : 'Open Link'}
+                        🔗 {isAr ? 'فتح الرابط' : 'Open Link'}
                       </a>
                     )}
                     {ev.createdAt && <span>?? {ev.createdAt.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
@@ -2385,10 +2385,10 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 // ---- Project RACI Tab (Sprint 2G) ----
 
 const RACI_CFG_TAB: Record<RaciAssignment['raci'], { ar: string; en: string; color: string; bg: string; letter: string }> = {
-  responsible: { ar: '???????',  en: 'Responsible', color: '#0f766e', bg: '#ccfbf1', letter: 'R' },
-  accountable: { ar: '???????',  en: 'Accountable', color: '#7c3aed', bg: '#ede9fe', letter: 'A' },
-  consulted:   { ar: '??????',   en: 'Consulted',   color: '#2563eb', bg: '#dbeafe', letter: 'C' },
-  informed:    { ar: '????',     en: 'Informed',    color: '#6b7280', bg: '#f3f4f6', letter: 'I' },
+  responsible: { ar: 'المنفِّذ',  en: 'Responsible', color: '#0f766e', bg: '#ccfbf1', letter: 'R' },
+  accountable: { ar: 'المسؤول',  en: 'Accountable', color: '#7c3aed', bg: '#ede9fe', letter: 'A' },
+  consulted:   { ar: 'المُستشار',   en: 'Consulted',   color: '#2563eb', bg: '#dbeafe', letter: 'C' },
+  informed:    { ar: 'المُطَّلع',     en: 'Informed',    color: '#6b7280', bg: '#f3f4f6', letter: 'I' },
 };
 
 const BLANK_PROJECT_RACI: CreateRaciInput = {
@@ -2431,7 +2431,7 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_PROJECT_RACI, targetId: projectId });
-    } catch { setFormErr(isAr ? '??? ?????' : 'Save failed'); }
+    } catch { setFormErr(isAr ? 'فشل الحفظ' : 'Save failed'); }
     finally { setSaving(false); }
   }
 
@@ -2440,7 +2440,7 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 
   if (loading) return (
     <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-      {isAr ? '??? ???????...' : 'Loading...'}
+      {isAr ? 'جارٍ التحميل...' : 'Loading...'}
     </div>
   );
 
@@ -2454,16 +2454,16 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? '?????? RACI ???????' : 'Project RACI Matrix'}
+            {isAr ? 'مصفوفة RACI للمشروع' : 'Project RACI Matrix'}
           </h3>
           <p style={{ margin: '3px 0 0', fontSize: 11, color: '#64748b' }}>
-            {isAr ? '????? ?????????? ????????? ?????? ???????' : 'Responsible, Accountable, Consulted, Informed assignments'}
+            {isAr ? 'توزيع أدوار المنفِّذ والمسؤول والمُستشار والمُطَّلع' : 'Responsible, Accountable, Consulted, Informed assignments'}
           </p>
         </div>
         {canEdit && (
           <button onClick={() => { setShowForm(s => !s); setFormErr(''); }}
             style={{ padding: '6px 16px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {isAr ? '+ ????' : '+ Assignment'}
+            {isAr ? '+ تكليف' : '+ Assignment'}
           </button>
         )}
       </div>
@@ -2491,11 +2491,11 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
           <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
-            {isAr ? '????? ???? RACI ?????' : 'Add New RACI Assignment'}
+            {isAr ? 'إضافة تكليف RACI جديد' : 'Add New RACI Assignment'}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '??? RACI' : 'RACI Type'}</label>
+              <label style={lbl}>{isAr ? 'نوع RACI' : 'RACI Type'}</label>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {(Object.keys(RACI_CFG_TAB) as RaciAssignment['raci'][]).map(r => {
                   const cfg = RACI_CFG_TAB[r];
@@ -2511,35 +2511,35 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
               </div>
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '?????? / ??????' : 'Activity'}</label>
+              <label style={lbl}>{isAr ? 'النشاط' : 'Activity'}</label>
               <input value={form.activity ?? ''} onChange={e => setForm(f => ({ ...f, activity: e.target.value }))}
-                placeholder={isAr ? '????: ?????? ????? ??????? ??????' : 'e.g. Review monthly project report'} style={inp} />
+                placeholder={isAr ? 'مثال: مراجعة تقرير المشروع الشهري' : 'e.g. Review monthly project report'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??? ?????' : 'Role Name'}</label>
+              <label style={lbl}>{isAr ? 'اسم الدور' : 'Role Name'}</label>
               <input value={form.roleName ?? ''} onChange={e => setForm(f => ({ ...f, roleName: e.target.value }))}
-                placeholder={isAr ? '????: ???? ???????' : 'e.g. Project Manager'} style={inp} />
+                placeholder={isAr ? 'مثال: مدير المشروع' : 'e.g. Project Manager'} style={inp} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '??? ?????' : 'Person Name'}</label>
+              <label style={lbl}>{isAr ? 'اسم الشخص' : 'Person Name'}</label>
               <input value={form.userName ?? ''} onChange={e => setForm(f => ({ ...f, userName: e.target.value }))}
-                placeholder={isAr ? '???????' : 'Optional'} style={inp} />
+                placeholder={isAr ? 'اختياري' : 'Optional'} style={inp} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '???????' : 'Notes'}</label>
+              <label style={lbl}>{isAr ? 'ملاحظات' : 'Notes'}</label>
               <input value={form.notes ?? ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                placeholder={isAr ? '??????? ??????...' : 'Additional notes...'} style={inp} />
+                placeholder={isAr ? 'ملاحظات إضافية...' : 'Additional notes...'} style={inp} />
             </div>
           </div>
           {formErr && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{formErr}</p>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleCreate} disabled={saving}
               style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-              {saving ? '...' : (isAr ? '???' : 'Save')}
+              {saving ? '...' : (isAr ? 'حفظ' : 'Save')}
             </button>
           </div>
         </div>
@@ -2549,9 +2549,9 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {items.length === 0 && !showForm && (
         <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
           <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>
-            {isAr ? '?? ???? ???? RACI ???? ???????' : 'No RACI assignments for this project'}
+            {isAr ? 'لا توجد تكليفات RACI لهذا المشروع' : 'No RACI assignments for this project'}
           </div>
-          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? '???? "+ ????" ?????? ??? ????' : 'Click "+ Assignment" to add the first entry'}</div>}
+          {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{isAr ? 'اضغط «+ تكليف» لإضافة أول تكليف' : 'Click "+ Assignment" to add the first entry'}</div>}
         </div>
       )}
 
@@ -2573,8 +2573,8 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 12, fontSize: 11, color: '#64748b', marginTop: 3, flexWrap: 'wrap' }}>
-                    {ra.roleName && <span>{isAr ? '?????:' : 'Role:'} {ra.roleName}</span>}
-                    {ra.userName && <span>{isAr ? '?????:' : 'Person:'} {ra.userName}</span>}
+                    {ra.roleName && <span>{isAr ? 'الدور:' : 'Role:'} {ra.roleName}</span>}
+                    {ra.userName && <span>{isAr ? 'الشخص:' : 'Person:'} {ra.userName}</span>}
                   </div>
                   {ra.notes && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{ra.notes}</div>}
                 </div>
@@ -2590,9 +2590,9 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
 // ---- Sprint 2K: Project Readiness Card ------------------------------------
 
 const PROJ_READINESS_CFG = {
-  ready:           { color: '#059669', bg: '#d1fae5', label_ar: '????? ???????',    label_en: 'Governance Ready' },
-  partially_ready: { color: '#d97706', bg: '#fef3c7', label_ar: '????? ??????',     label_en: 'Partially Ready' },
-  not_ready:       { color: '#dc2626', bg: '#fee2e2', label_ar: '????? ??????',      label_en: 'Needs Attention' },
+  ready:           { color: '#059669', bg: '#d1fae5', label_ar: 'جاهز للحوكمة',    label_en: 'Governance Ready' },
+  partially_ready: { color: '#d97706', bg: '#fef3c7', label_ar: 'جاهز جزئياً',     label_en: 'Partially Ready' },
+  not_ready:       { color: '#dc2626', bg: '#fee2e2', label_ar: 'يحتاج اهتماماً',      label_en: 'Needs Attention' },
 } as const;
 
 function ProjectReadinessCard({ readiness, isAr }: {
@@ -2615,7 +2615,7 @@ function ProjectReadinessCard({ readiness, isAr }: {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? '?????? ???????' : 'Governance Readiness'}
+            {isAr ? 'جاهزية الحوكمة' : 'Governance Readiness'}
           </span>
           <span style={{
             fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 20,
@@ -2672,8 +2672,8 @@ function ProjectReadinessCard({ readiness, isAr }: {
         <div style={{
           marginTop: 8, fontSize: 11, color: '#d97706',
         }}>
-          {pass.length}/{readiness.checks.length} {isAr ? '??? ?????' : 'checks passed'}
-          {' � '}{warns.length} {isAr ? '????? ?????? ????????' : `suggestion${warns.length !== 1 ? 's' : ''} to improve`}
+          {pass.length}/{readiness.checks.length} {isAr ? 'فحوصات ناجحة' : 'checks passed'}
+          {' · '}{warns.length} {isAr ? 'اقتراحات للتحسين' : `suggestion${warns.length !== 1 ? 's' : ''} to improve`}
         </div>
       )}
     </div>
@@ -2683,11 +2683,11 @@ function ProjectReadinessCard({ readiness, isAr }: {
 // ---- Sprint 2L: Project Standards Alignment Tab ----------------------------
 
 const AL_STATUS_CFG: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  not_assessed:      { ar: '?? ????',      en: 'Not Assessed',      color: '#6b7280', bg: '#f3f4f6' },
-  aligned:           { ar: '??????',        en: 'Aligned',           color: '#059669', bg: '#d1fae5' },
-  partially_aligned: { ar: '?????? ??????', en: 'Partially Aligned', color: '#d97706', bg: '#fef3c7' },
-  not_aligned:       { ar: '??? ??????',   en: 'Not Aligned',       color: '#dc2626', bg: '#fee2e2' },
-  not_applicable:    { ar: '?? ?????',      en: 'Not Applicable',    color: '#94a3b8', bg: '#f1f5f9' },
+  not_assessed:      { ar: 'لم يُقيَّم',      en: 'Not Assessed',      color: '#6b7280', bg: '#f3f4f6' },
+  aligned:           { ar: 'متوافق',        en: 'Aligned',           color: '#059669', bg: '#d1fae5' },
+  partially_aligned: { ar: 'متوافق جزئياً', en: 'Partially Aligned', color: '#d97706', bg: '#fef3c7' },
+  not_aligned:       { ar: 'غير متوافق',   en: 'Not Aligned',       color: '#dc2626', bg: '#fee2e2' },
+  not_applicable:    { ar: 'لا ينطبق',      en: 'Not Applicable',    color: '#94a3b8', bg: '#f1f5f9' },
 };
 
 function ProjectStandardsTab({ isAr, dir, orgId, projectId }: {
@@ -2714,7 +2714,7 @@ function ProjectStandardsTab({ isAr, dir, orgId, projectId }: {
 
   if (loading) return (
     <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-      {isAr ? '??? ???????...' : 'Loading...'}
+      {isAr ? 'جارٍ التحميل...' : 'Loading...'}
     </div>
   );
 
@@ -2722,24 +2722,24 @@ function ProjectStandardsTab({ isAr, dir, orgId, projectId }: {
     <div dir={dir} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
         <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-          {isAr ? '????? ???????? ????????' : 'Standards Alignment'}
+          {isAr ? 'التوافق مع المعايير' : 'Standards Alignment'}
         </h3>
         <p style={{ margin: 0, fontSize: 12, color: '#64748b' }}>
           {isAr
-            ? '??? ??? ????? ??? ??????? ?? ????? ???????? � ??? ????? ???? ?? ???? ???????? ??????'
-            : 'Records how this project relates to reference standards � advisory self-assessment only, not a formal certification'}
+            ? 'يسجّل مدى ارتباط هذا المشروع بالمعايير المرجعية — تقييم ذاتي استرشادي فقط، وليس شهادة رسمية'
+            : 'Records how this project relates to reference standards — advisory self-assessment only, not a formal certification'}
         </p>
       </div>
 
       {alignments.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px 0', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12 }}>
           <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>
-            {isAr ? '?? ???? ????? ?????? ????? ???? ???????' : 'No standards alignments recorded for this project'}
+            {isAr ? 'لا يوجد توافق مع معايير مسجّل لهذا المشروع' : 'No standards alignments recorded for this project'}
           </div>
           <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
             {frameworks.length === 0
-              ? (isAr ? '??? ?????? ??????? ?? ???? ??????? ?????' : 'Add a framework in the Governance page first')
-              : (isAr ? '??? ????? ?? ???? ???????' : 'Add alignments from the Governance page')}
+              ? (isAr ? 'أضف إطاراً من صفحة الحوكمة أولاً' : 'Add a framework in the Governance page first')
+              : (isAr ? 'أضف التوافقات من صفحة الحوكمة' : 'Add alignments from the Governance page')}
           </div>
         </div>
       ) : (
@@ -2775,7 +2775,7 @@ function ProjectStandardsTab({ isAr, dir, orgId, projectId }: {
                   )}
                   {al.assessedBy && (
                     <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-                      {isAr ? '?????:' : 'Assessed by:'} {al.assessedBy}
+                      {isAr ? 'قيّمه:' : 'Assessed by:'} {al.assessedBy}
                     </div>
                   )}
                 </div>
@@ -2791,17 +2791,17 @@ function ProjectStandardsTab({ isAr, dir, orgId, projectId }: {
 // ---- Sprint 2M: Project Closure Tab ----------------------------------------
 
 const CLOSURE_STATUS_CFG: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  not_started:       { ar: '?? ????',         en: 'Not Started',        color: '#6b7280', bg: '#f3f4f6' },
-  in_progress:       { ar: '???? ???????',     en: 'In Progress',        color: '#2563eb', bg: '#dbeafe' },
-  ready_for_closure: { ar: '???? ???????',    en: 'Ready for Closure',  color: '#d97706', bg: '#fef3c7' },
-  closed:            { ar: '????',             en: 'Closed',             color: '#059669', bg: '#d1fae5' },
-  reopened:          { ar: '??? ????? ????',   en: 'Reopened',           color: '#dc2626', bg: '#fee2e2' },
+  not_started:       { ar: 'لم يبدأ',         en: 'Not Started',        color: '#6b7280', bg: '#f3f4f6' },
+  in_progress:       { ar: 'قيد التنفيذ',     en: 'In Progress',        color: '#2563eb', bg: '#dbeafe' },
+  ready_for_closure: { ar: 'جاهز للإغلاق',    en: 'Ready for Closure',  color: '#d97706', bg: '#fef3c7' },
+  closed:            { ar: 'مغلق',             en: 'Closed',             color: '#059669', bg: '#d1fae5' },
+  reopened:          { ar: 'أُعيد فتحه',   en: 'Reopened',           color: '#dc2626', bg: '#fee2e2' },
 };
 
 const CLOSURE_READINESS_CFG = {
-  ready:           { color: '#059669', bg: '#d1fae5', ar: '???? ???????',    en: 'Ready for Closure' },
-  partially_ready: { color: '#d97706', bg: '#fef3c7', ar: '????? ??????',    en: 'Partially Ready' },
-  not_ready:       { color: '#dc2626', bg: '#fee2e2', ar: '??? ?????',        en: 'Needs Attention' },
+  ready:           { color: '#059669', bg: '#d1fae5', ar: 'جاهز للإغلاق',    en: 'Ready for Closure' },
+  partially_ready: { color: '#d97706', bg: '#fef3c7', ar: 'جاهز جزئياً',    en: 'Partially Ready' },
+  not_ready:       { color: '#dc2626', bg: '#fee2e2', ar: 'يحتاج اهتماماً',        en: 'Needs Attention' },
 } as const;
 
 const BLANK_CLOSURE: ClosureRecordInput = {
@@ -2888,7 +2888,7 @@ function ProjectClosureTab({
       setReadiness(assessClosureReadiness(project, { decisionsCount, risksCount, closureRecord: updated }));
       void draft.clear();
       setShowForm(false);
-    } catch { setSaveErr(isAr ? '??? ?????' : 'Save failed'); }
+    } catch { setSaveErr(isAr ? 'فشل الحفظ' : 'Save failed'); }
     finally { setSaving(false); }
   }
 
@@ -2897,7 +2897,7 @@ function ProjectClosureTab({
 
   if (loading) return (
     <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-      {isAr ? '??? ???????...' : 'Loading...'}
+      {isAr ? 'جارٍ التحميل...' : 'Loading...'}
     </div>
   );
 
@@ -2914,7 +2914,7 @@ function ProjectClosureTab({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-navy)' }}>
-                  {isAr ? '?????? ???????' : 'Closure Readiness'}
+                  {isAr ? 'جاهزية الإغلاق' : 'Closure Readiness'}
                 </span>
                 <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 10px', borderRadius: 20, background: cfg.bg, color: cfg.color }}>
                   {isAr ? cfg.ar : cfg.en}
@@ -2945,7 +2945,7 @@ function ProjectClosureTab({
             )}
             {fails.length === 0 && warns.length > 0 && (
               <div style={{ marginTop: 6, fontSize: 11, color: '#d97706' }}>
-                {readiness.checks.filter(c => c.status === 'pass').length}/{readiness.checks.length} {isAr ? '??? ?????' : 'checks passed'}
+                {readiness.checks.filter(c => c.status === 'pass').length}/{readiness.checks.length} {isAr ? 'فحوصات ناجحة' : 'checks passed'}
               </div>
             )}
           </div>
@@ -2956,16 +2956,16 @@ function ProjectClosureTab({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? '??? ???????' : 'Closure Record'}
+            {isAr ? 'سجل الإغلاق' : 'Closure Record'}
           </h3>
           <p style={{ margin: '2px 0 0', fontSize: 11, color: '#64748b' }}>
-            {isAr ? '??????? ???? ??????? ??????? ????????? ???? ????? ???? ???????' : 'Closure summary and lessons learned � does not change project status'}
+            {isAr ? 'ملخص الإغلاق والدروس المستفادة — لا يغيّر حالة المشروع' : 'Closure summary and lessons learned — does not change project status'}
           </p>
         </div>
         {canEdit && (
           <button onClick={() => setShowForm(v => !v)}
             style={{ padding: '6px 14px', fontSize: 12, fontWeight: 700, background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-            {showForm ? (isAr ? '?????' : 'Cancel') : record ? (isAr ? '?????' : 'Edit') : (isAr ? '+ ????? ?????' : '+ Add Closure')}
+            {showForm ? (isAr ? 'إلغاء' : 'Cancel') : record ? (isAr ? 'تعديل' : 'Edit') : (isAr ? '+ إضافة إغلاق' : '+ Add Closure')}
           </button>
         )}
       </div>
@@ -2976,7 +2976,7 @@ function ProjectClosureTab({
           <DraftNotice draft={draft} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '???? ???????' : 'Closure Status'}</label>
+              <label style={lbl}>{isAr ? 'حالة الإغلاق' : 'Closure Status'}</label>
               <select style={inp} value={form.closureStatus ?? 'not_started'}
                 onChange={e => setForm(f => ({ ...f, closureStatus: e.target.value as ProjectClosureRecord['closureStatus'] }))}>
                 {Object.entries(CLOSURE_STATUS_CFG).map(([v, s]) => (
@@ -2985,56 +2985,56 @@ function ProjectClosureTab({
               </select>
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '???? ??????? *' : 'Closure Summary *'}</label>
+              <label style={lbl}>{isAr ? 'ملخص الإغلاق *' : 'Closure Summary *'}</label>
               <textarea style={{ ...inp, height: 72, resize: 'vertical' }}
                 value={form.closureSummary ?? ''}
                 onChange={e => setForm(f => ({ ...f, closureSummary: e.target.value }))}
-                placeholder={isAr ? '???? ???? ?? ??? ????????' : 'What did this project achieve overall?'} />
+                placeholder={isAr ? 'ماذا حقق هذا المشروع إجمالاً؟' : 'What did this project achieve overall?'} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '??????? ????????' : 'Final Outcome'}</label>
+              <label style={lbl}>{isAr ? 'النتيجة النهائية' : 'Final Outcome'}</label>
               <textarea style={{ ...inp, height: 60, resize: 'vertical' }}
                 value={form.finalOutcome ?? ''}
                 onChange={e => setForm(f => ({ ...f, finalOutcome: e.target.value }))}
-                placeholder={isAr ? '??????? ??????? ???????' : 'Actual project outcome'} />
+                placeholder={isAr ? 'النتيجة الفعلية للمشروع' : 'Actual project outcome'} />
             </div>
             <div style={{ gridColumn: '1/-1' }}>
-              <label style={lbl}>{isAr ? '?????? ?????????' : 'Lessons Learned'}</label>
+              <label style={lbl}>{isAr ? 'الدروس المستفادة' : 'Lessons Learned'}</label>
               <textarea style={{ ...inp, height: 60, resize: 'vertical' }}
                 value={form.lessonsLearned ?? ''}
                 onChange={e => setForm(f => ({ ...f, lessonsLearned: e.target.value }))}
-                placeholder={isAr ? '?? ???? ??????? ?? ??? ????????' : 'What did we learn from this project?'} />
+                placeholder={isAr ? 'ماذا تعلّمنا من هذا المشروع؟' : 'What did we learn from this project?'} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '???? ??????? ???????' : 'Benefits Summary'}</label>
+              <label style={lbl}>{isAr ? 'ملخص المنافع' : 'Benefits Summary'}</label>
               <textarea style={{ ...inp, height: 52, resize: 'vertical' }}
                 value={form.benefitsSummary ?? ''}
                 onChange={e => setForm(f => ({ ...f, benefitsSummary: e.target.value }))}
-                placeholder={isAr ? '?? ??????? ???? ??????' : 'Which benefits were realized?'} />
+                placeholder={isAr ? 'ما المنافع التي تحققت؟' : 'Which benefits were realized?'} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '?????? ???????' : 'Pending Items'}</label>
+              <label style={lbl}>{isAr ? 'البنود المعلّقة' : 'Pending Items'}</label>
               <textarea style={{ ...inp, height: 52, resize: 'vertical' }}
                 value={form.pendingItems ?? ''}
                 onChange={e => setForm(f => ({ ...f, pendingItems: e.target.value }))}
-                placeholder={isAr ? '?? ???? ?? ??????' : 'Any unresolved items?'} />
+                placeholder={isAr ? 'هل توجد بنود لم تُحل؟' : 'Any unresolved items?'} />
             </div>
             <div>
-              <label style={lbl}>{isAr ? '????? ??????' : 'Approved By'}</label>
+              <label style={lbl}>{isAr ? 'اعتمده' : 'Approved By'}</label>
               <input style={inp} value={form.approvedByName ?? ''}
                 onChange={e => setForm(f => ({ ...f, approvedByName: e.target.value }))}
-                placeholder={isAr ? '??? ????????' : 'Approver name'} />
+                placeholder={isAr ? 'اسم المعتمِد' : 'Approver name'} />
             </div>
           </div>
           {saveErr && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>X {saveErr}</p>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-              {isAr ? '?????' : 'Cancel'}
+              {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button onClick={handleSave} disabled={saving}
               style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-              {saving ? '...' : (isAr ? '???' : 'Save')}
+              {saving ? '...' : (isAr ? 'حفظ' : 'Save')}
             </button>
           </div>
         </div>
@@ -3051,36 +3051,36 @@ function ProjectClosureTab({
               </span>
               {record.approvedByName && (
                 <span style={{ fontSize: 11, color: '#64748b' }}>
-                  V {isAr ? '?????:' : 'Approved by:'} {record.approvedByName}
+                  V {isAr ? 'اعتمده:' : 'Approved by:'} {record.approvedByName}
                 </span>
               )}
             </div>
             {record.closureSummary && (
               <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? '???? ???????' : 'Closure Summary'}</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? 'ملخص الإغلاق' : 'Closure Summary'}</div>
                 <p style={{ margin: 0, fontSize: 13, color: '#374151', lineHeight: 1.5 }}>{record.closureSummary}</p>
               </div>
             )}
             {record.finalOutcome && (
               <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? '??????? ????????' : 'Final Outcome'}</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? 'النتيجة النهائية' : 'Final Outcome'}</div>
                 <p style={{ margin: 0, fontSize: 12, color: '#374151', lineHeight: 1.5 }}>{record.finalOutcome}</p>
               </div>
             )}
             {record.lessonsLearned && (
               <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? '?????? ?????????' : 'Lessons Learned'}</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 3 }}>{isAr ? 'الدروس المستفادة' : 'Lessons Learned'}</div>
                 <p style={{ margin: 0, fontSize: 12, color: '#374151', lineHeight: 1.5 }}>{record.lessonsLearned}</p>
               </div>
             )}
             {record.benefitsSummary && (
               <div style={{ padding: '8px 12px', background: '#f0fdf4', borderRadius: 7, fontSize: 12, color: '#374151' }}>
-                <strong>{isAr ? '??????? ???????: ' : 'Benefits: '}</strong>{record.benefitsSummary}
+                <strong>{isAr ? 'المنافع: ' : 'Benefits: '}</strong>{record.benefitsSummary}
               </div>
             )}
             {record.pendingItems && (
               <div style={{ marginTop: 8, padding: '8px 12px', background: '#fef3c7', borderRadius: 7, fontSize: 12, color: '#92400e' }}>
-                <strong>{isAr ? '???? ?????: ' : 'Pending: '}</strong>{record.pendingItems}
+                <strong>{isAr ? 'المعلّق: ' : 'Pending: '}</strong>{record.pendingItems}
               </div>
             )}
           </div>
@@ -3091,10 +3091,10 @@ function ProjectClosureTab({
         <div style={{ textAlign: 'center', padding: '40px 0', background: '#fff', border: '1px dashed #e2e8f4', borderRadius: 12 }}>
           <div style={{ fontSize: 32, marginBottom: 8 }}>X</div>
           <div style={{ fontSize: 14, color: '#0f1f3d', fontWeight: 600 }}>
-            {isAr ? '?? ??? ????? ????? ???? ??????? ???' : 'No closure record for this project yet'}
+            {isAr ? 'لا يوجد سجل إغلاق لهذا المشروع بعد' : 'No closure record for this project yet'}
           </div>
           {canEdit && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
-            {isAr ? '???? "+ ????? ?????" ???? ????? ???????' : 'Click "+ Add Closure" to start the closure process'}
+            {isAr ? 'اضغط «+ إضافة إغلاق» لبدء إجراءات الإغلاق' : 'Click "+ Add Closure" to start the closure process'}
           </div>}
         </div>
       )}
