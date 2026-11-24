@@ -1,9 +1,9 @@
 ﻿# PMO Platform - Firebase Rules & Indexes Deployment Script
-# Run from: D:\Project Management Tool\pmo-platform
+# Run from: anywhere (uses the script folder)
 # Usage: .\deploy-firebase.ps1
 
-$ProjectDir = "D:\Project Management Tool\pmo-platform"
-$ProjectId  = "pmo-platform-27233"
+$ProjectDir = $PSScriptRoot
+$ProjectId  = "zadullashr"
 
 Set-Location $ProjectDir
 
