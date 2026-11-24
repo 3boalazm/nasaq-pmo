@@ -1,25 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { AuthProvider } from '@/lib/auth/AuthContext';
 
-/** Load the legacy Firebase auth shell only for the PMO application routes.
- * The public Nile Bed landing page should remain independently previewable. */
+/** Every route is part of the PMO app ("/" redirects to /dashboard), so the
+ * Firebase auth context wraps the whole tree from the first render. */
 export default function AppProviders({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const [AuthProvider, setAuthProvider] = useState<React.ComponentType<{ children: React.ReactNode }> | null>(null);
-
-  useEffect(() => {
-    if (pathname === '/') {
-      setAuthProvider(null);
-      return;
-    }
-    let active = true;
-    import('@/lib/auth/AuthContext').then((module) => {
-      if (active) setAuthProvider(() => module.AuthProvider);
-    });
-    return () => { active = false; };
-  }, [pathname]);
-
-  return AuthProvider ? <AuthProvider>{children}</AuthProvider> : <>{children}</>;
+  return <AuthProvider>{children}</AuthProvider>;
 }
