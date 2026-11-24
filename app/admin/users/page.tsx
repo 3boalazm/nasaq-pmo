@@ -5,6 +5,8 @@ export const dynamic = 'force-dynamic';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
   getOrgUsers,
   updateUserRole,
@@ -50,6 +52,11 @@ export default function AdminUsersPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [inviteForm, setInviteForm] = useState({
     email: '', displayName: '', displayNameEn: '', role: 'consultant' as UserRole,
+  });
+
+  const inviteDraft = useFormDraft({
+    formKey: 'admin:invite:new', value: inviteForm, onRestore: setInviteForm,
+    open: showInvite, onFound: () => setShowInvite(true),
   });
   const [inviting,      setInviting]      = useState(false);
   const [inviteSuccess, setInviteSuccess] = useState<string | null>(null);
@@ -161,6 +168,7 @@ export default function AdminUsersPage() {
         user!.uid,
       );
       setInviteSuccess(inviteForm.email.trim().toLowerCase());
+      void inviteDraft.clear();
       setInviteForm({ email: '', displayName: '', displayNameEn: '', role: 'consultant' });
       setShowInvite(false);
       loadUsers();
@@ -267,6 +275,7 @@ export default function AdminUsersPage() {
           <h3 style={{ margin: '0 0 18px', fontSize: 15, fontWeight: 700, color: '#0f1f3d' }}>
             {isAr ? '📨 دعوة مستخدم جديد' : '📨 Invite New User'}
           </h3>
+          <DraftNotice draft={inviteDraft} />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14, marginBottom: 14 }}>
 
@@ -342,7 +351,8 @@ export default function AdminUsersPage() {
               : 'Make sure the user is registered in Firebase Console first. Go to Firebase → Authentication → Users → Add User and enter the same email with a temporary password.'}
           </div>
 
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap', alignItems: 'center' }}>
+            <SaveDraftButton draft={inviteDraft} />
             <button onClick={() => { setShowInvite(false); setInviteError(null); }} style={S.btnOutline}>
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>

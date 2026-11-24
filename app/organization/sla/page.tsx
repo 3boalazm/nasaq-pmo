@@ -4,6 +4,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import { listSLAs, createSLA, type CreateSLAInput } from '@/lib/services/organizationService';
 import type { ServiceLevelAgreement, SLAStatus } from '@/lib/types';
 
@@ -30,6 +32,11 @@ export default function SLAPage() {
   const [form, setForm] = useState<CreateSLAInput>({ ...BLANK });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const draft = useFormDraft<CreateSLAInput>({
+    formKey: 'org:sla:new', value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const isAr = locale === 'ar';
   const canEdit = ['org_admin','platform_admin','pmo_director'].includes(profile?.role ?? '');
 
@@ -43,7 +50,7 @@ export default function SLAPage() {
     if (!form.titleAr.trim()) { setFormError(isAr ? 'العنوان مطلوب' : 'Title is required'); return; }
     if (!profile?.orgId || !user) return;
     setSaving(true); setFormError('');
-    try { await createSLA(profile.orgId, user.uid, form); setShowForm(false); setForm({ ...BLANK }); load(); }
+    try { await createSLA(profile.orgId, user.uid, form); void draft.clear(); setShowForm(false); setForm({ ...BLANK }); load(); }
     catch (e) { setFormError(String(e)); } finally { setSaving(false); }
   }
 
@@ -64,6 +71,7 @@ export default function SLAPage() {
         {showForm && (
           <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--gold-border)', borderRadius: 12, padding: 18 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>{isAr ? '➕ اتفاقية SLA جديدة' : '➕ New SLA Policy'}</div>
+            <DraftNotice draft={draft} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
               <div><label style={lbl}>{isAr ? 'العنوان (عربي) *' : 'Title (AR) *'}</label><input dir="rtl" value={form.titleAr} onChange={e => setForm(f => ({ ...f, titleAr: e.target.value }))} style={inp} /></div>
               <div><label style={lbl}>{isAr ? 'العنوان (إنجليزي)' : 'Title (EN)'}</label><input dir="ltr" value={form.titleEn ?? ''} onChange={e => setForm(f => ({ ...f, titleEn: e.target.value }))} style={inp} /></div>
@@ -81,7 +89,8 @@ export default function SLAPage() {
               <div><label style={lbl}>{isAr ? 'ملاحظات' : 'Notes'}</label><input value={form.notes ?? ''} onChange={e => setForm(f => ({ ...f, notes: e.target.value }))} style={inp} /></div>
             </div>
             {formError && <div style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>⚠️ {formError}</div>}
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+              <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
               <button onClick={() => { setShowForm(false); setFormError(''); }} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid var(--color-border)', borderRadius: 7, cursor: 'pointer' }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
               <button onClick={handleAdd} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : 'var(--navy-mid)', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>{saving ? '⏳' : (isAr ? '✅ حفظ' : '✅ Save')}</button>
             </div>

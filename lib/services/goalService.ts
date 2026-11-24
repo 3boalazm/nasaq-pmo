@@ -95,6 +95,8 @@ export type CreateGoalInput = {
   currentValue?: number;
   unit?:         string;
   priority: ClientGoal['priority'];
+  /** Defaults to 'draft'; only 'active' goals can be linked to projects */
+  status?:  ClientGoal['status'];
   ownerStakeholderId?: string;
   /** @deprecated use ownerStakeholderId */
   ownerName?: string;
@@ -127,7 +129,7 @@ export async function createGoal(
       ownerName:   input.ownerName ?? '',
       ownerRole:   input.ownerRole ?? '',
       priority:    input.priority,
-      status:      'draft',
+      status:      input.status ?? 'draft',
       linkedProjectIds:  [],
       progressPercentage,
       targetDate:  input.targetDate ?? null,

@@ -21,6 +21,8 @@ import {
   listSLAs,
 } from '@/lib/services/organizationService';
 import { updateProjectOrganizationContext } from '@/lib/services/projectService';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 
 // ─── Delivery type options ────────────────────────────────────────────────────
 const DELIVERY_TYPES = [
@@ -215,6 +217,12 @@ export default function OrganizationContextCard({
 
   useEffect(() => { setForm(buildForm(project)); }, [project]);
 
+  // Draft of unsaved edits to this project's organization context
+  const draft = useFormDraft<OrgContextForm>({
+    formKey: `project:${project.id}:org-context`, value: form, onRestore: setForm,
+    open: editing, onFound: () => setEditing(true),
+  });
+
   const loadData = useCallback(async () => {
     setDataLoading(true);
     setDataError(null);
@@ -256,6 +264,7 @@ export default function OrganizationContextCard({
         projectOwnerId:        form.projectOwnerId        || undefined,
         pointOfContactId:      form.pointOfContactId      || undefined,
       });
+      void draft.clear();
       setEditing(false);
       onUpdate?.();
     } catch {
@@ -370,6 +379,7 @@ export default function OrganizationContextCard({
       {/* EDIT */}
       {editing && !dataLoading && (
         <div>
+          <DraftNotice draft={draft} />
           <SelectField isAr={isAr}
             label={isAr ? 'الجهة التنظيمية المرتبطة' : 'Linked Organization Entity'}
             value={form.organizationEntityId}
@@ -435,7 +445,8 @@ export default function OrganizationContextCard({
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} />
             <button onClick={handleCancel} disabled={saving} style={{
               padding: '8px 18px', background: '#f9fafb', border: '1px solid #e5e7eb',
               borderRadius: 7, fontSize: 13, cursor: 'pointer', color: '#374151', fontWeight: 500,

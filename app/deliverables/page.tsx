@@ -13,6 +13,9 @@ import {
 import { getProjects } from '@/lib/services/projectService';
 import { getClients, getStakeholders } from '@/lib/services/clientService';
 import { AppShell } from '@/components/layout/AppShell';
+import { useFormDraft, useDraftPeek } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import { ADD_NEW, AddNewOption, QuickClientModal, QuickProjectModal } from '@/components/forms/QuickCreate';
 import type {
   Deliverable, DeliverableStatus, Project, Client, Stakeholder,
   AcceptanceCriteria, LocalizedText,
@@ -89,6 +92,9 @@ export default function DeliverablesPage() {
     if (!isLoading && user && profile) load();
   }, [isLoading, user, profile, load]);
 
+  // A deliverable draft is waiting → reopen the form
+  useDraftPeek('deliverable:new', () => setShowCreate(true));
+
   const projectMap = Object.fromEntries(projects.map(p => [p.id, p]));
   const clientMap  = Object.fromEntries(clients.map(c => [c.id, c]));
 
@@ -132,6 +138,11 @@ export default function DeliverablesPage() {
       {showCreate && (
         <CreateDeliverableForm
           isAr={isAr} projects={projects} clients={clients}
+          onClientsChange={setClients}
+          reloadProjects={async () => {
+            const p = await getProjects(profile!.orgId);
+            setProjects(p);
+          }}
           onSave={async (input) => {
             await createDeliverable(profile!.orgId, user!.uid, input);
             setShowCreate(false);
@@ -439,10 +450,12 @@ function DeliverableCard({ deliverable: d, project, client, isAr, orgId, userId,
 
 // ─── Create Deliverable Form ───────────────────────────────────────────────────
 
-function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
+function CreateDeliverableForm({ isAr, projects, clients, onClientsChange, reloadProjects, onSave, onCancel }: {
   isAr: boolean;
   projects: Project[];
   clients:  Client[];
+  onClientsChange: (list: Client[]) => void;
+  reloadProjects:  () => Promise<void>;
   onSave:   (input: CreateDeliverableInput) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -453,6 +466,8 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
   });
   const [saving, setSaving] = useState(false);
   const [error,  setError]  = useState('');
+  const [quick,  setQuick]  = useState<'project' | 'client' | null>(null);
+  const draft = useFormDraft({ formKey: 'deliverable:new', value: form, onRestore: setForm });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -475,6 +490,7 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
         dueDate:   form.dueDate ? new Date(form.dueDate) : undefined,
         acceptanceCriteria,
       });
+      void draft.clear();
     } catch (err) {
       setError(String(err));
     } finally {
@@ -484,6 +500,7 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
 
   // When project changes, auto-select client
   function onProjectChange(projectId: string) {
+    if (projectId === ADD_NEW) { setQuick('project'); return; }
     const project = projects.find(p => p.id === projectId);
     setForm(f => ({ ...f, projectId, clientId: project?.clientId ?? f.clientId }));
   }
@@ -496,6 +513,7 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
         </h3>
         <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
       </div>
+      <DraftNotice draft={draft} />
       <form onSubmit={handleSubmit}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
           <LF label={isAr ? 'الاسم (عربي)' : 'Name (Arabic)'}>
@@ -511,12 +529,17 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
             <select style={inputSt} value={form.projectId} onChange={e => onProjectChange(e.target.value)}>
               <option value="">{isAr ? '— اختر مشروعاً —' : '— Select Project —'}</option>
               {projects.map(p => <option key={p.id} value={p.id}>{getName(p.name, isAr)}</option>)}
+              <AddNewOption isAr={isAr} label={isAr ? 'إضافة مشروع جديد…' : 'Add new project…'} />
             </select>
           </LF>
           <LF label={isAr ? 'العميل' : 'Client'} required>
-            <select style={inputSt} value={form.clientId} onChange={e => setForm({ ...form, clientId: e.target.value })}>
+            <select style={inputSt} value={form.clientId} onChange={e => {
+              if (e.target.value === ADD_NEW) { setQuick('client'); return; }
+              setForm({ ...form, clientId: e.target.value });
+            }}>
               <option value="">{isAr ? '— اختر عميلاً —' : '— Select Client —'}</option>
               {clients.map(c => <option key={c.id} value={c.id}>{getName(c.name, isAr)}</option>)}
+              <AddNewOption isAr={isAr} label={isAr ? 'إضافة عميل جديد…' : 'Add new client…'} />
             </select>
           </LF>
           <LF label={isAr ? 'تاريخ الاستحقاق' : 'Due Date'}>
@@ -531,13 +554,38 @@ function CreateDeliverableForm({ isAr, projects, clients, onSave, onCancel }: {
             placeholder={isAr ? 'يتضمن جميع البيانات المطلوبة...\nمراجع من الفريق التقني...' : 'Contains all required data...\nReviewed by technical team...'} />
         </LF>
         {error && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{error}</p>}
-        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+        <div style={{ display: 'flex', gap: 10, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" disabled={saving} style={{ ...btnPri, opacity: saving ? 0.6 : 1 }}>
             {saving ? '...' : (isAr ? '✓ إنشاء' : '✓ Create')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={onCancel} style={btnSec}>{isAr ? 'إلغاء' : 'Cancel'}</button>
         </div>
       </form>
+
+      {quick === 'project' && (
+        <QuickProjectModal
+          initialClientId={form.clientId}
+          clients={clients}
+          onClientsChange={onClientsChange}
+          onClose={() => setQuick(null)}
+          onCreated={async (id, clientId) => {
+            await reloadProjects();
+            setForm(f => ({ ...f, projectId: id, clientId }));
+            setQuick(null);
+          }}
+        />
+      )}
+      {quick === 'client' && (
+        <QuickClientModal
+          onClose={() => setQuick(null)}
+          onCreated={(id, list) => {
+            onClientsChange(list);
+            setForm(f => ({ ...f, clientId: id }));
+            setQuick(null);
+          }}
+        />
+      )}
     </div>
   );
 }

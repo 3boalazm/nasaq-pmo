@@ -5,6 +5,8 @@ export const dynamic = 'force-dynamic';
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
   getProject, updateRAGStatus, updateProgress, updateProject,
 } from '@/lib/services/projectService';
@@ -1342,6 +1344,10 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
 }) {
   const [showForm, setShowForm]   = React.useState(false);
   const [form,     setForm]       = React.useState<CreateRiskInput>({ ...BLANK_RISK, projectId });
+  const draft = useFormDraft({
+    formKey: `project:${projectId}:risk:new`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,   setSaving]     = React.useState(false);
   const [busy,     setBusy]       = React.useState<string | null>(null);
   const [view,     setView]       = React.useState<'list' | 'heatmap'>('list');
@@ -1355,6 +1361,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
     setSaving(true);
     try {
       await createRisk(orgId, userId, { ...form, projectId }, risks);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_RISK, projectId });
       onRefresh();
@@ -1426,6 +1433,7 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
       {/* Create Form */}
       {showForm && (
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
             {isAr ? '?? ????? ?????? ?????' : '?? Register New Risk'}
           </div>
@@ -1474,7 +1482,8 @@ function ProjectRisksTab({ risks, isAr, dir, orgId, userId, projectId, canEdit, 
               <textarea dir="rtl" rows={2} value={form.mitigationAr ?? ''} onChange={e => setForm(f => ({ ...f, mitigationAr: e.target.value }))} placeholder={isAr ? '??? ??????? ?? ??? ?????????' : 'How will you mitigate this risk?'} style={{ ...inp, resize: 'vertical' }} />
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>
@@ -1636,6 +1645,10 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
 }) {
   const [showForm,  setShowForm]  = React.useState(false);
   const [form,      setForm]      = React.useState<CreateDecisionInput & { requiredByDateStr: string }>({ ...BLANK_DEC, linkedProjectId: projectId, linkedProjectName: projectName, requiredByDateStr: '' });
+  const draft = useFormDraft({
+    formKey: `project:${projectId}:decision:new`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,    setSaving]    = React.useState(false);
   const [showClose, setShowClose] = React.useState<string | null>(null);
   const [closeForm, setCloseForm] = React.useState({ decision: '', rationale: '', decidedBy: '' });
@@ -1658,6 +1671,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
         ...form,
         requiredByDate: form.requiredByDateStr ? new Date(form.requiredByDateStr) : undefined,
       });
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_DEC, linkedProjectId: projectId, linkedProjectName: projectName, requiredByDateStr: '' });
       onRefresh();
@@ -1721,6 +1735,7 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
       {/* Create Form */}
       {showForm && (
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
             {isAr ? '? ???? ????' : '? New Decision'}
           </div>
@@ -1759,7 +1774,8 @@ function ProjectDecisionsTab({ decisions, isAr, dir, orgId, userId, projectId, p
               <input value={form.recommendation ?? ''} onChange={e => setForm(f => ({ ...f, recommendation: e.target.value }))} style={inp} />
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>
@@ -1907,6 +1923,10 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
   const [loading,   setLoading]   = React.useState(true);
   const [showForm,  setShowForm]  = React.useState(false);
   const [form,      setForm]      = React.useState<CreateBenefitInput>({ ...BLANK_BENEFIT });
+  const draft = useFormDraft({
+    formKey: `project:${projectId}:benefit:new`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,    setSaving]    = React.useState(false);
   const [formError, setFormError] = React.useState('');
 
@@ -1946,6 +1966,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         createdAt: new Date(), updatedAt: new Date(), createdBy: userId, updatedBy: userId,
       };
       setBenefits(prev => [newBenefit, ...prev]);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_BENEFIT });
     } catch { setFormError(isAr ? '??? ?????' : 'Save failed'); }
@@ -1992,6 +2013,7 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Create form */}
       {showForm && (
         <div style={{ background: '#f8fff8', border: '1px solid #86efac', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
             ?? {isAr ? '????? ????? ?????' : 'Register New Benefit'}
           </div>
@@ -2047,7 +2069,8 @@ function ProjectBenefitsTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
             </div>
           </div>
           {formError && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>?? {formError}</p>}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>
@@ -2174,6 +2197,10 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
   const [loading,   setLoading]   = React.useState(true);
   const [showForm,  setShowForm]  = React.useState(false);
   const [form,      setForm]      = React.useState<CreateEvidenceItemInput>({ ...BLANK_EV, targetId: projectId });
+  const draft = useFormDraft({
+    formKey: `project:${projectId}:evidence:new`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,    setSaving]    = React.useState(false);
   const [formError, setFormError] = React.useState('');
 
@@ -2198,6 +2225,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         createdAt: new Date(), updatedAt: new Date(), createdBy: userId, updatedBy: userId,
       };
       setItems(prev => [newItem, ...prev]);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_EV, targetId: projectId });
     } catch { setFormError(isAr ? '??? ?????' : 'Save failed'); }
@@ -2239,6 +2267,7 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Create form */}
       {showForm && (
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
             ?? {isAr ? '????? ???? ????' : 'Add New Evidence'}
           </div>
@@ -2286,7 +2315,8 @@ function ProjectEvidenceTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
             </div>
           </div>
           {formError && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>?? {formError}</p>}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>
@@ -2373,6 +2403,10 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
   const [loading,  setLoading]  = React.useState(true);
   const [showForm, setShowForm] = React.useState(false);
   const [form,     setForm]     = React.useState<CreateRaciInput>({ ...BLANK_PROJECT_RACI, targetId: projectId });
+  const draft = useFormDraft({
+    formKey: `project:${projectId}:raci:new`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,   setSaving]   = React.useState(false);
   const [formErr,  setFormErr]  = React.useState('');
 
@@ -2394,6 +2428,7 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
         notes: form.notes || undefined,
         createdAt: new Date(), updatedAt: new Date(), createdBy: userId, updatedBy: userId,
       }, ...prev]);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK_PROJECT_RACI, targetId: projectId });
     } catch { setFormErr(isAr ? '??? ?????' : 'Save failed'); }
@@ -2454,6 +2489,7 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
       {/* Create form */}
       {showForm && (
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 14 }}>
             {isAr ? '????? ???? RACI ?????' : 'Add New RACI Assignment'}
           </div>
@@ -2496,7 +2532,8 @@ function ProjectRaciTab({ isAr, dir, orgId, userId, projectId, canEdit }: {
             </div>
           </div>
           {formErr && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{formErr}</p>}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>
@@ -2794,6 +2831,10 @@ function ProjectClosureTab({
   const [loading,   setLoading]   = React.useState(true);
   const [showForm,  setShowForm]  = React.useState(false);
   const [form,      setForm]      = React.useState<ClosureRecordInput>(BLANK_CLOSURE);
+  const draft = useFormDraft({
+    formKey: `project:${project.id}:closure`, value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const [saving,    setSaving]    = React.useState(false);
   const [saveErr,   setSaveErr]   = React.useState('');
 
@@ -2845,6 +2886,7 @@ function ProjectClosureTab({
       };
       setRecord(updated);
       setReadiness(assessClosureReadiness(project, { decisionsCount, risksCount, closureRecord: updated }));
+      void draft.clear();
       setShowForm(false);
     } catch { setSaveErr(isAr ? '??? ?????' : 'Save failed'); }
     finally { setSaving(false); }
@@ -2931,6 +2973,7 @@ function ProjectClosureTab({
       {/* Closure Form */}
       {showForm && (
         <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18 }}>
+          <DraftNotice draft={draft} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div style={{ gridColumn: '1/-1' }}>
               <label style={lbl}>{isAr ? '???? ???????' : 'Closure Status'}</label>
@@ -2984,7 +3027,8 @@ function ProjectClosureTab({
             </div>
           </div>
           {saveErr && <p style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>X {saveErr}</p>}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+            <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
             <button onClick={() => setShowForm(false)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
               {isAr ? '?????' : 'Cancel'}
             </button>

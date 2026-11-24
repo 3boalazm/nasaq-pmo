@@ -6,6 +6,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { AppShell } from '@/components/layout/AppShell';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
   getDecisions, createDecision, closeDecision,
   deferDecision, cancelDecision, deleteDecision,
@@ -107,6 +109,16 @@ export default function DecisionsPage() {
   };
   const [itemForm, setItemForm] = useState(blankItem);
 
+  // Drafts: the new-decision modal and the inline action-item form
+  const decisionDraft = useFormDraft({
+    formKey: 'decision:new', value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
+  const itemDraft = useFormDraft({
+    formKey: showAddItem ? `decision-item:new:${showAddItem}` : null,
+    value: itemForm, onRestore: setItemForm,
+  });
+
   // ── Load ─────────────────────────────────────────────────────────────────────
 
   const load = useCallback(async () => {
@@ -172,6 +184,7 @@ export default function DecisionsPage() {
         requiredByDate: form.requiredByDateStr ? new Date(form.requiredByDateStr) : undefined,
         linkedProjectName: proj ? (isAr ? (proj.name?.ar ?? proj.name?.en ?? '') : (proj.name?.en ?? proj.name?.ar ?? '')) : '',
       });
+      void decisionDraft.clear();
       setShowForm(false);
       setForm({ ...blankDecision, requiredByDateStr: '' });
       await load();
@@ -229,6 +242,7 @@ export default function DecisionsPage() {
       // Refresh action items for this decision
       const items = await getActionItems(profile.orgId, { decisionId });
       setActionItems(prev => ({ ...prev, [decisionId]: items }));
+      void itemDraft.clear();
       setShowAddItem(null);
       setItemForm({ ...blankItem, linkedDecisionId: decisionId });
     } catch (e) { alert(String(e)); }
@@ -561,6 +575,7 @@ export default function DecisionsPage() {
                           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 12 }}>
                             {isAr ? '➕ بند عمل جديد' : '➕ New Action Item'}
                           </div>
+                          <DraftNotice draft={itemDraft} />
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
                             <div>
                               <label style={lblSt}>{isAr ? 'العنوان *' : 'Title (AR) *'}</label>
@@ -593,7 +608,8 @@ export default function DecisionsPage() {
                               <input value={itemForm.notes ?? ''} onChange={e => setItemForm(f => ({ ...f, notes: e.target.value }))} style={inpSt} />
                             </div>
                           </div>
-                          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <SaveDraftButton draft={itemDraft} style={{ padding: '7px 14px', fontSize: 12 }} />
                             <button onClick={() => setShowAddItem(null)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
                               {isAr ? 'إلغاء' : 'Cancel'}
                             </button>
@@ -662,6 +678,7 @@ export default function DecisionsPage() {
               </h2>
               <button onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
             </div>
+            <DraftNotice draft={decisionDraft} />
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -728,7 +745,8 @@ export default function DecisionsPage() {
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
+              <SaveDraftButton draft={decisionDraft} />
               <button onClick={() => setShowForm(false)} style={{ padding: '9px 20px', fontSize: 13, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 8, cursor: 'pointer', color: '#4a5673' }}>
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>

@@ -6,6 +6,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { useFormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
   listUniversityEntities,
   createUniversityEntity,
@@ -62,6 +64,11 @@ export default function StructurePage() {
   const [form, setForm] = useState<CreateEntityInput>({ ...BLANK });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+
+  const draft = useFormDraft<CreateEntityInput>({
+    formKey: 'org:entity:new', value: form, onRestore: setForm,
+    open: showForm, onFound: () => setShowForm(true),
+  });
   const isAr = locale === 'ar';
 
   const canEdit = ['org_admin','platform_admin','pmo_director'].includes(profile?.role ?? '');
@@ -83,6 +90,7 @@ export default function StructurePage() {
     setFormError('');
     try {
       await createUniversityEntity(profile.orgId, user.uid, form);
+      void draft.clear();
       setShowForm(false);
       setForm({ ...BLANK });
       load();
@@ -118,6 +126,7 @@ export default function StructurePage() {
         {showForm && (
           <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--gold-border)', borderRadius: 12, padding: 18 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>{isAr ? '➕ إضافة كيان تنظيمي جديد' : '➕ New Organizational Entity'}</div>
+            <DraftNotice draft={draft} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
               <div>
                 <label style={lbl}>{isAr ? 'الاسم (عربي) *' : 'Name (Arabic) *'}</label>
@@ -156,7 +165,8 @@ export default function StructurePage() {
               </div>
             </div>
             {formError && <div style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>⚠️ {formError}</div>}
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+              <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
               <button onClick={() => { setShowForm(false); setFormError(''); }} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid var(--color-border)', borderRadius: 7, cursor: 'pointer' }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
               <button onClick={handleAdd} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : 'var(--navy-mid)', color: '#fff', border: 'none', borderRadius: 7, cursor: saving ? 'not-allowed' : 'pointer' }}>
                 {saving ? '⏳' : (isAr ? '✅ حفظ' : '✅ Save')}

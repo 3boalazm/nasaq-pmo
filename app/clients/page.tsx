@@ -8,6 +8,9 @@ import { useAuth } from '@/lib/auth/AuthContext';
 import { getClients, createClient, type CreateClientInput } from '@/lib/services/clientService';
 import type { Client, ClientSector, ClientType, ClientStatus, RAGStatus } from '@/lib/types';
 import { AppShell } from '@/components/layout/AppShell';
+import { validateClient } from '@/lib/validation/forms';
+import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
+import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 
 // ─── Filter option definitions ───────────────────────────────────────────────
 
@@ -119,6 +122,14 @@ export default function ClientsPage() {
   });
   const [formError, setFormError] = useState('');
 
+  const draft = useFormDraft<CreateClientInput>({
+    formKey:   'client:new',
+    value:     form,
+    onRestore: setForm,
+    open:      showCreate,
+    onFound:   () => setShowCreate(true),
+  });
+
   // ── Load ─────────────────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -165,12 +176,12 @@ export default function ClientsPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-    if (!form.name.ar.trim() && !form.name.en.trim()) {
-      setFormError(isAr ? 'اسم العميل مطلوب (عربي أو إنجليزي)' : 'Client name is required (Arabic or English)'); return;
-    }
+    const nameErr = validateClient(form, isAr);
+    if (nameErr) { setFormError(nameErr); return; }
     setSaving(true);
     try {
       const id = await createClient(profile!.orgId, user!.uid, form);
+      void draft.clear();
       setShowCreate(false);
       setForm({ name: { ar: '', en: '' }, type: 'government', sector: 'other',
         status: 'draft', relationshipHealth: 'green',
@@ -222,7 +233,7 @@ export default function ClientsPage() {
       {showCreate && (
         <CreateForm
           isAr={isAr} form={form} setForm={setForm}
-          error={formError} saving={saving}
+          error={formError} saving={saving} draft={draft}
           onSubmit={handleCreate}
           onCancel={() => { setShowCreate(false); setFormError(''); }}
         />
@@ -455,12 +466,13 @@ function ClientCard({ client, isAr, onClick }: {
 
 // ─── Create Form ──────────────────────────────────────────────────────────────
 
-function CreateForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: {
+function CreateForm({ isAr, form, setForm, error, saving, draft, onSubmit, onCancel }: {
   isAr: boolean;
   form: CreateClientInput;
   setForm: (f: CreateClientInput) => void;
   error: string;
   saving: boolean;
+  draft: FormDraft;
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }) {
@@ -485,6 +497,7 @@ function CreateForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: 
       <h3 style={{ margin: '0 0 18px', fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
         {isAr ? 'إضافة عميل جديد' : 'Add New Client'}
       </h3>
+      <DraftNotice draft={draft} />
       <form onSubmit={onSubmit}>
         {/* Names */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
@@ -565,10 +578,11 @@ function CreateForm({ isAr, form, setForm, error, saving, onSubmit, onCancel }: 
           </FL>
         </div>
         {error && <p style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{error}</p>}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.6 : 1 }}>
             {saving ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...') : (isAr ? '✓ حفظ وفتح الملف' : '✓ Save & Open Profile')}
           </button>
+          <SaveDraftButton draft={draft} />
           <button type="button" onClick={onCancel} style={btnSecondary}>
             {isAr ? 'إلغاء' : 'Cancel'}
           </button>
