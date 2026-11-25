@@ -2,7 +2,9 @@
  * نسق -> نسق PMO: what happened on a linked execution project.
  *
  *   progress           -> project progressPercentage + a `nasaq` status block
- *   deliverable        -> a deliverable in "defined" state for the PM to review
+ *   deliverable        -> a deliverable in "defined" state for the PM to review;
+ *                         with data.replace, a new version of the same one
+ *                         (the PM's review is kept in nasaqPrevious)
  *   approval_needed    -> a pending decision linked to the project
  *   approval_resolved  -> that decision closed as approved / rejected in نسق
  *
@@ -69,15 +71,34 @@ export async function POST(req: NextRequest) {
       const key = str(data.key, 200);
       if (!key) break;
       const ref = db.doc(`organizations/${orgId}/deliverables/${docIdFor(key)}`);
-      if ((await ref.get()).exists) break;                       // already recorded
       const title = str(data.title, 160) || 'مخرج من نسق';
       const description = str(data.description, 4000);
+      const runId = str(data.run_id, 80);
+      const existing = await ref.get();
+      if (existing.exists) {
+        if (!data.replace) break;                                // already recorded
+        const prev = existing.data() || {};
+        const prevText = typeof prev.description === 'object' ? String(prev.description?.ar || '') : '';
+        if (prevText === description && !prev.isDeleted) break;  // a retried event: same content
+        await ref.update({
+          name: { ar: title, en: title }, description: { ar: description, en: description },
+          version: (Number(prev.version) || 1) + 1, status: 'defined', signOff: null, rejectionFeedback: null,
+          nasaqRunId: runId, nasaqFeedback: null, isDeleted: false,
+          nasaqPrevious: {
+            version: Number(prev.version) || 1, status: String(prev.status || ''),
+            description: prevText.slice(0, 4000), rejectionFeedback: prev.rejectionFeedback ?? null,
+            feedback: prev.nasaqFeedback ?? null,
+          },
+          updatedBy: 'nasaq', updatedAt: now,
+        });
+        break;
+      }
       await ref.set({
         orgId, clientId: p.clientId ?? '', projectId,
         name: { ar: title, en: title }, description: { ar: description, en: description },
         ownerId: p.projectManagerId ?? '', clientReviewerStakeholderId: null, dueDate: null,
         status: 'defined', acceptanceCriteria: [], version: 1, signOff: null, rejectionFeedback: null,
-        isDeleted: false, source: 'nasaq', nasaqKey: key, nasaqAgent: str(data.agent, 40),
+        isDeleted: false, source: 'nasaq', nasaqKey: key, nasaqAgent: str(data.agent, 40), nasaqRunId: runId,
         createdBy: 'nasaq', updatedBy: 'nasaq', createdAt: now, updatedAt: now,
       });
       break;
