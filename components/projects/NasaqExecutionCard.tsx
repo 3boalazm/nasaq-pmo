@@ -22,6 +22,7 @@ interface Summary {
   progress_pct: number;
   awaiting_approval: string[];
   cost_usd: number;
+  research_at?: number | null;
 }
 
 type State =
@@ -55,6 +56,7 @@ async function call(path: string, init: RequestInit = {}) {
 export default function NasaqExecutionCard({ projectId, projectName, projectGoal, isAr }: Props) {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [starting, setStarting] = useState(false);
+  const [research, setResearch] = useState<'idle' | 'running' | 'done' | 'no_sources' | 'failed'>('idle');
   const t = (ar: string, en: string) => (isAr ? ar : en);
 
   const read = useCallback(async (r: Response) => {
@@ -73,6 +75,19 @@ export default function NasaqExecutionCard({ projectId, projectName, projectGoal
       .catch(() => { if (alive) setState({ kind: 'error', message: t('تعذّر الاتصال بنسق.', 'Could not reach Nasaq.') }); });
     return () => { alive = false; };
   }, [projectId, read]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // First time a linked project is opened: نسق reads the client's website and
+  // searches about the client, so its chats and agents start from real facts.
+  useEffect(() => {
+    if (state.kind !== 'linked' || state.summary.research_at || research !== 'idle') return;
+    setResearch('running');
+    call(`/api/nasaq/projects/${encodeURIComponent(projectId)}/research`, { method: 'POST' })
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        setResearch(r.ok ? 'done' : j.error === 'no_sources' ? 'no_sources' : 'failed');
+      })
+      .catch(() => setResearch('failed'));
+  }, [state, research, projectId]);
 
   const start = async () => {
     setStarting(true);
@@ -150,6 +165,16 @@ export default function NasaqExecutionCard({ projectId, projectName, projectGoal
                   {s.awaiting_approval.map(a => (isAr ? (STAGE_AR[a] ?? a) : a)).join('، ')}
                 </div>
               </div>
+            )}
+
+            {research !== 'idle' && (
+              <p role="status" style={{ margin: '12px 0 0', fontSize: 12,
+                color: research === 'done' ? '#15803d' : research === 'running' ? '#6b7280' : '#92400e' }}>
+                {research === 'running' && t('🔎 نسق بيجمع معلومات عن العميل من موقعه والويب…', '🔎 Nasaq is researching the client on the web…')}
+                {research === 'done' && t('✓ نسق جمع نبذة عن العميل من الويب، وبقت في سياق المشروع.', '✓ Nasaq gathered a client profile from the web.')}
+                {research === 'no_sources' && t('ضيف موقع العميل في بيانات العميل عشان نسق يقرا عنه.', "Add the client's website so Nasaq can read about it.")}
+                {research === 'failed' && t('البحث عن العميل ما كملش، هيتجرب تاني المرة الجاية.', 'Client research did not finish; it will retry next time.')}
+              </p>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>

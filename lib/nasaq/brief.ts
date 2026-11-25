@@ -24,7 +24,7 @@ function day(v: unknown): string {
 }
 
 export interface ProjectBrief {
-  name: string; client: string; description: string; status: string; priority: string; rag: string;
+  name: string; client: string; client_website: string; client_sector: string; description: string; status: string; priority: string; rag: string;
   start: string; end: string; budget: string; actual_cost: string; sponsor: string; manager: string;
   url: string;
   goals: { name: string; kpi: string }[];
@@ -58,6 +58,8 @@ export async function buildBrief(db: Firestore, orgId: string, projectId: string
   const actual = typeof p.actualCost === 'number' ? `${p.actualCost.toFixed(1)} M SAR` : '';
   return {
     name: txt(p.name), client: client?.exists ? txt(client.data()?.name) : txt(p.clientName),
+    client_website: client?.exists ? String(client.data()?.website || '').slice(0, 300) : '',
+    client_sector: client?.exists ? String(client.data()?.sector || '').slice(0, 80) : '',
     description: txt(p.description), status: p.status || '', priority: p.priority || '',
     rag: p.ragStatus || '', start: day(p.startDate), end: day(p.endDate),
     budget, actual_cost: actual,
