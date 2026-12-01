@@ -149,7 +149,7 @@ export async function createReport(
   const now   = new Date();
   const month = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const title: LocalizedText = {
-    ar: `تقرير حالة — ${clientName.ar} — ${now.toLocaleDateString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' })}`,
+    ar: `تقرير حالة — ${clientName.ar} — ${now.toLocaleDateString('ar-SA', { month: 'long', year: 'numeric' })}`,
     en: `Status Report — ${clientName.en || clientName.ar} — ${month}`,
   };
 
