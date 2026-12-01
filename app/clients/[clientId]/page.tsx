@@ -1,9 +1,19 @@
 'use client';
 
+/**
+ * Client 360 — UI v2. Ref 11 (profile card, KPI tiles, journey stepper, tabs
+ * with counts), ref 7 (stakeholder person cards), ref 13 (activity feed).
+ * See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import {
+  Pencil, Plus, Target, FolderKanban, FileText, Users2, Mail, Phone, Globe, Star, UserX, Save, TriangleAlert,
+  CalendarClock, Wallet, HeartPulse, Building2, Crosshair, Zap, CheckCircle2, Radio, UserPlus, Sparkles,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import {
   getClient, getStakeholders, createStakeholder, updateStakeholder, removeStakeholder,
@@ -12,8 +22,9 @@ import {
 } from '@/lib/services/clientService';
 import { getGoals } from '@/lib/services/goalService';
 import { getProjectsByClient } from '@/lib/services/projectService';
+import { getReportsByClient } from '@/lib/services/reportService';
 import type {
-  Client, Stakeholder, ClientGoal, Project,
+  Client, Stakeholder, ClientGoal, Project, Report,
   ClientStatus, ClientType, ClientSector, RAGStatus,
   StakeholderType, StakeholderAuthorityLevel,
   CommunicationPreference,
@@ -21,123 +32,122 @@ import type {
 import { validateStakeholder, validateClient } from '@/lib/validation/forms';
 import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import { AppShell } from '@/components/shell/Shell';
+import {
+  Breadcrumbs, Button, IconButton, Card, CardHead, Chip, StatusChip, Stagger, Rise, ProfileCard, StatStrip, PillTabs,
+  JourneyStepper, Feed, DataTable, EmptyState, ErrorState, PageSkeleton, Modal, Field, FormGrid, Input, Select, Textarea,
+  Toggle, Alert, Avatar, RulerBar,
+  CLIENT_STATUS, RAG, PROJECT_STATUS, PRIORITY, GOAL_STATUS, REPORT_STATUS,
+  tx, toDate, fmtDate, fmtMoney, fmtNum, relDays, daysUntil, cn, motion, EASE,
+  type Column, type FeedItem, type Lang, type StatusMeta, type Tone,
+} from '@/components/nq';
 
-// ─── Tab type ─────────────────────────────────────────────────────────────────
+const PAGE_TITLE = { ar: 'ملف العميل', en: 'Client profile' };
 
-type Tab = 'overview' | 'stakeholders' | 'goals' | 'projects';
+type Tab = 'overview' | 'stakeholders' | 'goals' | 'projects' | 'reports';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// ─── Labels ──────────────────────────────────────────────────────────────────
 
-const RAG_META: Record<RAGStatus, { bg: string; color: string; ar: string; en: string; dot: string }> = {
-  green: { bg: '#dcfce7', color: '#15803d', ar: 'جيد',             en: 'Good',     dot: '🟢' },
-  amber: { bg: '#fef3c7', color: '#92400e', ar: 'يحتاج انتباهاً', en: 'At Risk',  dot: '🟡' },
-  red:   { bg: '#fee2e2', color: '#dc2626', ar: 'حرج',             en: 'Critical', dot: '🔴' },
+/** Relationship health: shared RAG tones, relationship wording */
+const HEALTH: Record<string, StatusMeta> = {
+  green: { ...RAG.green, ar: 'علاقة جيدة', en: 'Healthy' },
+  amber: { ...RAG.amber, ar: 'تحتاج إلى انتباه', en: 'Needs attention' },
+  red:   { ...RAG.red, ar: 'علاقة حرجة', en: 'Critical' },
 };
 
-const PROJECT_STATUS_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  planned:   { ar: 'مخطط',        en: 'Planned',   bg: '#f1f5f9', color: '#475569' },
-  active:    { ar: 'نشط',         en: 'Active',    bg: '#dcfce7', color: '#15803d' },
-  on_hold:   { ar: 'في الانتظار', en: 'On Hold',   bg: '#fef3c7', color: '#92400e' },
-  delayed:   { ar: 'متأخر',       en: 'Delayed',   bg: '#fee2e2', color: '#dc2626' },
-  completed: { ar: 'مكتمل',       en: 'Completed', bg: '#dbeafe', color: '#1d4ed8' },
-  cancelled: { ar: 'ملغى',        en: 'Cancelled', bg: '#f1f5f9', color: '#94a3b8' },
+const STAKEHOLDER_TYPE: Record<string, StatusMeta> = {
+  decision_maker:    { ar: 'صاحب قرار', en: 'Decision maker', tone: 'warn' },
+  sponsor:           { ar: 'راعٍ', en: 'Sponsor', tone: 'violet' },
+  technical_contact: { ar: 'جهة اتصال تقنية', en: 'Technical contact', tone: 'info' },
+  reviewer:          { ar: 'مراجع', en: 'Reviewer', tone: 'neutral' },
+  other:             { ar: 'أخرى', en: 'Other', tone: 'neutral' },
 };
 
-const GOAL_PRIORITY_META: Record<string, { ar: string; en: string; color: string }> = {
-  critical: { ar: 'حرج',   en: 'Critical', color: '#dc2626' },
-  high:     { ar: 'عالي',  en: 'High',     color: '#ea580c' },
-  medium:   { ar: 'متوسط', en: 'Medium',   color: '#d97706' },
-  low:      { ar: 'منخفض', en: 'Low',      color: '#64748b' },
-};
-
-const STAKEHOLDER_TYPE_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  decision_maker:   { ar: 'صاحب قرار',    en: 'Decision Maker',   bg: '#fef3c7', color: '#92400e' },
-  sponsor:          { ar: 'راعي',          en: 'Sponsor',          bg: '#ede9fe', color: '#6d28d9' },
-  technical_contact:{ ar: 'جهة تقنية',    en: 'Technical Contact', bg: '#dbeafe', color: '#1d4ed8' },
-  reviewer:         { ar: 'مراجع',         en: 'Reviewer',         bg: '#f1f5f9', color: '#475569' },
-  other:            { ar: 'أخرى',          en: 'Other',            bg: '#f1f5f9', color: '#94a3b8' },
+const AUTH_LEVEL: Record<string, StatusMeta> = {
+  high:   { ar: 'صلاحية عالية', en: 'High authority', tone: 'ok' },
+  medium: { ar: 'صلاحية متوسطة', en: 'Medium authority', tone: 'info' },
+  low:    { ar: 'صلاحية منخفضة', en: 'Low authority', tone: 'neutral' },
+  // legacy values
+  decision_maker:    { ar: 'صاحب قرار', en: 'Decision maker', tone: 'warn' },
+  influencer:        { ar: 'مؤثر', en: 'Influencer', tone: 'violet' },
+  stakeholder:       { ar: 'صاحب مصلحة', en: 'Stakeholder', tone: 'neutral' },
+  technical_contact: { ar: 'تقني', en: 'Technical', tone: 'info' },
 };
 
 const TYPE_LABELS: Record<string, { ar: string; en: string }> = {
-  government: { ar: 'حكومي', en: 'Government' },
-  semi_gov:   { ar: 'شبه حكومي', en: 'Semi-Gov' },
-  semi_government: { ar: 'شبه حكومي', en: 'Semi-Gov' },
-  private:    { ar: 'خاص', en: 'Private' },
-  internal:   { ar: 'داخلي', en: 'Internal' },
-  ngo:        { ar: 'منظمة', en: 'NGO' },
-  other:      { ar: 'أخرى', en: 'Other' },
+  government:      { ar: 'حكومي', en: 'Government' },
+  semi_gov:        { ar: 'شبه حكومي', en: 'Semi-government' },
+  semi_government: { ar: 'شبه حكومي', en: 'Semi-government' },
+  private:         { ar: 'خاص', en: 'Private' },
+  internal:        { ar: 'داخلي', en: 'Internal' },
+  ngo:             { ar: 'منظمة غير ربحية', en: 'Non-profit' },
+  other:           { ar: 'أخرى', en: 'Other' },
 };
 
 const SECTOR_LABELS: Record<string, { ar: string; en: string }> = {
-  government: { ar: 'حكومي', en: 'Government' },
-  semi_government: { ar: 'شبه حكومي', en: 'Semi-Gov' },
-  healthcare: { ar: 'الرعاية الصحية', en: 'Healthcare' },
-  education:  { ar: 'التعليم', en: 'Education' },
-  finance:    { ar: 'المالية', en: 'Finance' },
-  technology: { ar: 'التقنية', en: 'Technology' },
-  energy:     { ar: 'الطاقة', en: 'Energy' },
-  infrastructure: { ar: 'البنية التحتية', en: 'Infrastructure' },
-  private:    { ar: 'خاص', en: 'Private' },
-  health:     { ar: 'الصحة', en: 'Health' },
-  other:      { ar: 'أخرى', en: 'Other' },
+  government:      { ar: 'حكومي', en: 'Government' },
+  semi_government: { ar: 'شبه حكومي', en: 'Semi-government' },
+  healthcare:      { ar: 'الرعاية الصحية', en: 'Healthcare' },
+  education:       { ar: 'التعليم', en: 'Education' },
+  finance:         { ar: 'المالية', en: 'Finance' },
+  technology:      { ar: 'التقنية', en: 'Technology' },
+  energy:          { ar: 'الطاقة', en: 'Energy' },
+  infrastructure:  { ar: 'البنية التحتية', en: 'Infrastructure' },
+  private:         { ar: 'خاص', en: 'Private' },
+  health:          { ar: 'الصحة', en: 'Health' },
+  other:           { ar: 'أخرى', en: 'Other' },
 };
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function getName(v: string | { ar: string; en: string } | undefined, isAr: boolean): string {
-  if (!v) return '';
-  if (typeof v === 'string') return v;
-  return isAr ? v.ar : v.en;
+function labelOf(map: Record<string, { ar: string; en: string }>, key: string, lang: Lang): string {
+  return map[key]?.[lang] ?? key;
 }
 
-function getLabelText(map: Record<string, { ar: string; en: string }>, key: string, isAr: boolean): string {
-  return map[key]?.[isAr ? 'ar' : 'en'] ?? key;
-}
+const EMPTY_SH: CreateStakeholderInput = {
+  name: '', role: '', email: '', phone: '',
+  stakeholderType: 'other', authorityLevel: 'medium',
+  communicationPreference: { channel: 'email', frequency: 'monthly' },
+  isDecisionMaker: false,
+};
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function Client360Page() {
   const params   = useParams();
   const router   = useRouter();
   const { user, profile, isLoading, locale } = useAuth();
   const clientId = params.clientId as string;
-  const isAr     = locale === 'ar';
-  const dir      = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr     = lang === 'ar';
 
-  // ── Core state ──────────────────────────────────────────────────────────
+  // ── Core state ──
   const [client,       setClient]       = useState<Client | null>(null);
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>([]);
   const [goals,        setGoals]        = useState<ClientGoal[]>([]);
   const [projects,     setProjects]     = useState<Project[]>([]);
+  const [reports,      setReports]      = useState<Report[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [error,        setError]        = useState('');
   const [tab,          setTab]          = useState<Tab>('overview');
 
-  // ── Stakeholder form ────────────────────────────────────────────────────
-  const [showSHForm,  setShowSHForm]  = useState(false);
-  const [shForm,      setShForm]      = useState<CreateStakeholderInput>({
-    name: '', role: '', email: '', phone: '',
-    stakeholderType:  'other',
-    authorityLevel:   'medium',
-    communicationPreference: { channel: 'email', frequency: 'monthly' },
-    isDecisionMaker:  false,
-  });
-  const [shSaving, setShSaving]   = useState(false);
-  const [shError,  setShError]    = useState('');
+  // ── Stakeholder form ──
+  const [showSHForm, setShowSHForm] = useState(false);
+  const [shForm,     setShForm]     = useState<CreateStakeholderInput>(EMPTY_SH);
+  const [shSaving,   setShSaving]   = useState(false);
+  const [shError,    setShError]    = useState('');
 
-  // Edit stakeholder state
+  // ── Edit stakeholder ──
   const [editingSH,    setEditingSH]    = useState<Stakeholder | null>(null);
   const [shEditForm,   setShEditForm]   = useState<UpdateStakeholderInput>({});
   const [shEditSaving, setShEditSaving] = useState(false);
   const [shEditError,  setShEditError]  = useState('');
 
-  // ── Edit client form ────────────────────────────────────────────────────
+  // ── Edit client ──
   const [showEdit,   setShowEdit]   = useState(false);
   const [editForm,   setEditForm]   = useState<UpdateClientInput>({});
   const [editSaving, setEditSaving] = useState(false);
   const [editError,  setEditError]  = useState('');
 
-  // ── Drafts ──────────────────────────────────────────────────────────────
+  // ── Drafts ──
   const shDraft = useFormDraft<CreateStakeholderInput>({
     formKey:   `stakeholder:new:${clientId}`,
     value:     shForm,
@@ -151,8 +161,7 @@ export default function Client360Page() {
     onRestore: setShEditForm,
   });
 
-  // ── Load ────────────────────────────────────────────────────────────────
-
+  // ── Load ──
   const loadAll = useCallback(async () => {
     if (!profile?.orgId) return;
     setLoading(true);
@@ -180,8 +189,16 @@ export default function Client360Page() {
     if (!isLoading && user && profile) loadAll();
   }, [isLoading, user, profile, loadAll]);
 
-  // ── Stakeholder handlers ────────────────────────────────────────────────
+  // Reports are read-only context for the KPI tile, the reports tab and the feed;
+  // a failure here never blocks the page.
+  useEffect(() => {
+    if (isLoading || !profile?.orgId) return;
+    let alive = true;
+    getReportsByClient(profile.orgId, clientId).then(r => { if (alive) setReports(r); }, () => { if (alive) setReports([]); });
+    return () => { alive = false; };
+  }, [isLoading, profile?.orgId, clientId]);
 
+  // ── Stakeholder handlers ──
   async function handleAddStakeholder(e: React.FormEvent) {
     e.preventDefault();
     setShError('');
@@ -192,25 +209,22 @@ export default function Client360Page() {
       await createStakeholder(profile!.orgId, clientId, shForm);
       void shDraft.clear();
       setShowSHForm(false);
-      setShForm({ name: '', role: '', email: '', phone: '',
-        stakeholderType: 'other', authorityLevel: 'medium',
-        communicationPreference: { channel: 'email', frequency: 'monthly' },
-        isDecisionMaker: false });
+      setShForm(EMPTY_SH);
       const s = await getStakeholders(profile!.orgId, clientId);
       setStakeholders(s);
-    } catch { setShError(isAr ? 'فشل الحفظ' : 'Save failed'); }
+    } catch { setShError(isAr ? 'تعذّر الحفظ' : 'Save failed'); }
     finally { setShSaving(false); }
   }
 
   function openEditSH(s: Stakeholder) {
     setEditingSH(s);
     setShEditForm({
-      name:  s.name, role: s.role, email: s.email, phone: s.phone ?? '',
-      stakeholderType:  s.stakeholderType,
-      authorityLevel:   s.authorityLevel,
+      name: s.name, role: s.role, email: s.email, phone: s.phone ?? '',
+      stakeholderType: s.stakeholderType,
+      authorityLevel:  s.authorityLevel,
       communicationPreference: s.communicationPreference ?? { channel: 'email', frequency: 'monthly' },
-      isDecisionMaker:  s.isDecisionMaker,
-      isActive:         s.isActive,
+      isDecisionMaker: s.isDecisionMaker,
+      isActive:        s.isActive,
     });
     setShEditError('');
   }
@@ -219,9 +233,9 @@ export default function Client360Page() {
     e.preventDefault();
     setShEditError('');
     if (!shEditForm.name?.trim()) { setShEditError(isAr ? 'الاسم مطلوب' : 'Name is required'); return; }
-    if (!shEditForm.role?.trim()) { setShEditError(isAr ? 'المسمى مطلوب' : 'Role is required'); return; }
+    if (!shEditForm.role?.trim()) { setShEditError(isAr ? 'المسمى الوظيفي مطلوب' : 'Role is required'); return; }
     if (shEditForm.isDecisionMaker && shEditForm.authorityLevel === 'low') {
-      setShEditError(isAr ? 'صاحب القرار لا يمكن أن يكون مستوى صلاحيته منخفضاً' : 'Decision makers cannot have low authority'); return;
+      setShEditError(isAr ? 'لا يجوز أن تكون صلاحية صاحب القرار منخفضة' : 'Decision makers cannot have low authority'); return;
     }
     setShEditSaving(true);
     try {
@@ -230,18 +244,17 @@ export default function Client360Page() {
       setEditingSH(null);
       const s = await getStakeholders(profile!.orgId, clientId);
       setStakeholders(s);
-    } catch { setShEditError(isAr ? 'فشل الحفظ' : 'Save failed'); }
+    } catch { setShEditError(isAr ? 'تعذّر الحفظ' : 'Save failed'); }
     finally { setShEditSaving(false); }
   }
 
   async function handleDeactivateStakeholder(id: string) {
-    if (!confirm(isAr ? 'هل تريد إلغاء تفعيل هذا الشخص؟' : 'Deactivate this stakeholder?')) return;
+    if (!confirm(isAr ? 'هل تريد إلغاء تفعيل صاحب المصلحة هذا؟' : 'Deactivate this stakeholder?')) return;
     await removeStakeholder(profile!.orgId, clientId, id);
     setStakeholders(s => s.filter(x => x.id !== id));
   }
 
-  // ── Edit handlers ────────────────────────────────────────────────────────
-
+  // ── Edit client handlers ──
   function openEdit() {
     if (!client) return;
     setEditForm({
@@ -274,1105 +287,716 @@ export default function Client360Page() {
       const updated = await getClient(profile!.orgId, clientId);
       if (updated) setClient(updated);
       setShowEdit(false);
-    } catch { setEditError(isAr ? 'فشل الحفظ' : 'Save failed'); }
+    } catch { setEditError(isAr ? 'تعذّر الحفظ' : 'Save failed'); }
     finally { setEditSaving(false); }
   }
 
-  // ── Guards ────────────────────────────────────────────────────────────────
-
-  if (isLoading || loading) return <Spinner isAr={isAr} />;
-
-  if (error) return (
-    <div dir={dir} style={{ padding: 40, textAlign: 'center', color: '#dc2626' }}>
-      <p>{error}</p>
-      <button onClick={() => router.push('/clients')} style={{ marginTop: 16, ...btnSec }}>
-        {isAr ? '← العملاء' : '← Clients'}
-      </button>
-    </div>
-  );
-
-  if (!client) return null;
-
-  // ── Derived values ────────────────────────────────────────────────────────
-
-  const rag           = RAG_META[client.relationshipHealth] ?? RAG_META.green;
-  const activeProjects = projects.filter(p => p.status === 'active').length;
-  const pendingDecisions = client.pendingDecisionsCount ?? 0;
-  const goalsWithoutProjects = goals.filter(g => g.status === 'active' && (!g.linkedProjectIds || g.linkedProjectIds.length === 0));
-
-  const TABS: { id: Tab; ar: string; en: string; badge?: number }[] = [
-    { id: 'overview',     ar: 'نظرة عامة',       en: 'Overview' },
-    { id: 'stakeholders', ar: `أصحاب المصلحة`,   en: `Stakeholders`, badge: stakeholders.length },
-    { id: 'goals',        ar: `الأهداف`,          en: `Goals`,        badge: goals.length },
-    { id: 'projects',     ar: `المشاريع`,          en: `Projects`,     badge: projects.length },
-  ];
+  const openAddSH = () => { setTab('stakeholders'); setShowSHForm(true); };
 
   return (
-    <div dir={dir} style={{ padding: '24px 32px', maxWidth: 1100, margin: '0 auto' }}>
+    <AppShell pageTitle={PAGE_TITLE} wide>
+      {(isLoading || loading) && <PageSkeleton kpis={4} panels={2} />}
 
-      {/* ─ Breadcrumb ─ */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <button onClick={() => router.push('/clients')} style={{ ...btnSec, fontSize: 12 }}>
-          ← {isAr ? 'العملاء' : 'Clients'}
-        </button>
-        <button onClick={openEdit} style={{ ...btnSec, fontSize: 12 }}>
-          ✏️ {isAr ? 'تعديل' : 'Edit'}
-        </button>
-      </div>
+      {!isLoading && !loading && error && (
+        <div className="space-y-4">
+          <ErrorState lang={lang} message={error} onRetry={loadAll} />
+          <Button variant="secondary" onClick={() => router.push('/clients')}>{isAr ? 'العودة إلى العملاء' : 'Back to clients'}</Button>
+        </div>
+      )}
 
-      {/* ─ Edit form ─ */}
-      {showEdit && (
-        <EditForm isAr={isAr} form={editForm} setForm={setEditForm}
+      {!isLoading && !loading && !error && client && (
+        <ClientView
+          lang={lang} client={client} clientId={clientId}
+          stakeholders={stakeholders} goals={goals} projects={projects} reports={reports}
+          tab={tab} setTab={setTab}
+          onEdit={openEdit} onAddStakeholder={openAddSH}
+          onOpenEditSH={openEditSH} onDeactivate={handleDeactivateStakeholder}
+          go={href => router.push(href)}
+        />
+      )}
+
+      {/* Edit client */}
+      <Modal open={showEdit} onOpenChange={v => { setShowEdit(v); if (!v) setEditError(''); }} size="lg"
+        title={isAr ? 'تعديل بيانات العميل' : 'Edit client'}>
+        <EditForm lang={lang} form={editForm} setForm={setEditForm}
           error={editError} saving={editSaving} draft={editDraft}
           onSubmit={handleEditSave}
           onCancel={() => { setShowEdit(false); setEditError(''); }} />
-      )}
+      </Modal>
 
-      {/* ─ Header card ─ */}
-      <div style={{ ...card, marginBottom: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
-
-          {/* Client identity */}
-          <div style={{ flex: 1, minWidth: 260 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
-              <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: 'var(--color-navy)' }}>
-                {getName(client.name, isAr)}
-              </h1>
-              {/* Type */}
-              <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 20, background: '#0f1f3d', color: '#fff' }}>
-                {getLabelText(TYPE_LABELS, client.type, isAr)}
-              </span>
-              {/* Status */}
-              <span style={{
-                fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 20,
-                background: client.status === 'active' ? '#dcfce7' : '#f1f5f9',
-                color: client.status === 'active' ? '#15803d' : '#64748b',
-              }}>
-                {client.status === 'active' ? (isAr ? 'نشط' : 'Active') :
-                 client.status === 'draft'  ? (isAr ? 'مسودة' : 'Draft') :
-                 client.status === 'on_hold'? (isAr ? 'موقوف' : 'On Hold') :
-                                              (isAr ? 'مؤرشف' : 'Archived')}
-              </span>
-            </div>
-
-            {/* Sector + secondary name */}
-            <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#64748b' }}>
-              <span>🏢 {getLabelText(SECTOR_LABELS, client.sector, isAr)}</span>
-              {getName(client.name, !isAr) && (
-                <span style={{ color: '#94a3b8' }}>{getName(client.name, !isAr)}</span>
-              )}
-            </div>
+      {/* Add stakeholder */}
+      <Modal open={showSHForm} onOpenChange={setShowSHForm} size="lg"
+        title={isAr ? 'إضافة صاحب مصلحة' : 'Add a stakeholder'}
+        subtitle={isAr ? 'أصحاب المصلحة هم من يعتمد الأهداف والقرارات ويتسلّم التقارير.' : 'Stakeholders approve goals and decisions and receive reports.'}>
+        <DraftNotice draft={shDraft} />
+        <form onSubmit={handleAddStakeholder} className="space-y-4">
+          <StakeholderFields lang={lang} f={shForm} setF={v => setShForm(v as CreateStakeholderInput)} />
+          {shError && <Alert tone="bad">{shError}</Alert>}
+          <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-line">
+            <Button type="submit" loading={shSaving} disabled={shForm.isDecisionMaker && shForm.authorityLevel === 'low'} icon={<Plus className="size-4" />}>
+              {isAr ? 'إضافة' : 'Add'}
+            </Button>
+            <SaveDraftButton draft={shDraft} />
+            <Button type="button" variant="ghost" onClick={() => setShowSHForm(false)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
           </div>
+        </form>
+      </Modal>
 
-          {/* Right: RAG + quick actions */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-            {/* RAG badge */}
-            <div style={{
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-              padding: '6px 14px', borderRadius: 8, fontWeight: 700, fontSize: 13,
-              background: rag.bg, color: rag.color,
-              border: `1.5px solid ${rag.color}40`,
-            }}>
-              <span style={{ fontSize: 18 }}>{rag.dot}</span>
-              {isAr ? rag.ar : rag.en}
-            </div>
-
-            {/* Quick actions */}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <QuickAction
-                label={isAr ? '+ مصلحة' : '+ Stakeholder'}
-                onClick={() => { setTab('stakeholders'); setShowSHForm(true); }}
-              />
-              <QuickAction
-                label={isAr ? '+ هدف' : '+ Goal'}
-                onClick={() => router.push(`/clients/${clientId}/goals`)}
-              />
-              <QuickAction
-                label={isAr ? '+ مشروع' : '+ Project'}
-                onClick={() => router.push(`/projects/new?clientId=${clientId}`)}
-                primary
-              />
-              <QuickAction
-                label={isAr ? '📄 تقرير' : '📄 Report'}
-                onClick={() => router.push(`/clients/${clientId}/reports/new`)}
-              />
-            </div>
+      {/* Edit stakeholder */}
+      <Modal open={!!editingSH} onOpenChange={v => { if (!v) { setEditingSH(null); setShEditError(''); } }} size="lg"
+        title={isAr ? 'تعديل صاحب المصلحة' : 'Edit stakeholder'} subtitle={editingSH?.name}>
+        <DraftNotice draft={shEditDraft} />
+        <form onSubmit={handleEditStakeholder} className="space-y-4">
+          <StakeholderFields lang={lang} f={shEditForm} setF={v => setShEditForm(v as UpdateStakeholderInput)} />
+          {shEditError && <Alert tone="bad">{shEditError}</Alert>}
+          <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-line">
+            <Button type="submit" loading={shEditSaving} disabled={!!shEditForm.isDecisionMaker && shEditForm.authorityLevel === 'low'} icon={<Save className="size-4" />}>
+              {isAr ? 'حفظ' : 'Save'}
+            </Button>
+            <SaveDraftButton draft={shEditDraft} />
+            <Button type="button" variant="ghost" onClick={() => { setEditingSH(null); setShEditError(''); }}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
           </div>
-        </div>
-
-        {/* Summary metrics row */}
-        <div style={{ display: 'flex', gap: 0, marginTop: 16, borderTop: '1px solid var(--color-border)', paddingTop: 14 }}>
-          <SummaryMetric label={isAr ? 'الأهداف' : 'Goals'} value={goals.length} />
-          <SummaryMetric label={isAr ? 'المشاريع النشطة' : 'Active Projects'} value={activeProjects}
-            alert={projects.filter(p => p.ragStatus === 'red').length > 0} />
-          <SummaryMetric
-            label={isAr ? 'قرارات مطلوبة ⚡' : 'Decisions Required ⚡'}
-            value={pendingDecisions}
-            alert={pendingDecisions > 0}
-          />
-          <SummaryMetric
-            label={isAr ? 'تسليمات مفتوحة' : 'Open Deliverables'}
-            value={'—'}
-            muted
-          />
-        </div>
-      </div>
-
-      {/* ─ Tab nav ─ */}
-      <div style={{ display: 'flex', gap: 2, borderBottom: '2px solid var(--color-border)', marginBottom: 20 }}>
-        {TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)} style={{
-            padding: '8px 18px', fontSize: 13,
-            fontWeight: tab === t.id ? 700 : 400,
-            border: 'none', background: 'transparent', cursor: 'pointer',
-            color: tab === t.id ? 'var(--color-navy)' : '#94a3b8',
-            borderBottom: tab === t.id ? '2px solid var(--color-gold, #c9983a)' : '2px solid transparent',
-            marginBottom: -2,
-            display: 'flex', alignItems: 'center', gap: 6,
-          }}>
-            {isAr ? t.ar : t.en}
-            {t.badge !== undefined && t.badge > 0 && (
-              <span style={{
-                fontSize: 10, padding: '1px 6px', borderRadius: 10,
-                background: tab === t.id ? 'var(--color-gold, #c9983a)' : '#e2e8f4',
-                color: tab === t.id ? '#fff' : '#64748b', fontWeight: 700,
-              }}>{t.badge}</span>
-            )}
-          </button>
-        ))}
-      </div>
-
-      {/* ─ Tab content ─ */}
-      {tab === 'overview' && (
-        <OverviewTab
-          client={client} goals={goals} projects={projects} isAr={isAr}
-          goalsWithoutProjects={goalsWithoutProjects.length}
-        />
-      )}
-
-      {tab === 'stakeholders' && (
-        <StakeholdersTab
-          stakeholders={stakeholders} isAr={isAr}
-          showForm={showSHForm} setShowForm={setShowSHForm}
-          form={shForm} setForm={setShForm}
-          saving={shSaving} error={shError}
-          onSubmit={handleAddStakeholder}
-          addDraft={shDraft} editDraft={shEditDraft}
-          onDeactivate={handleDeactivateStakeholder}
-          editingSH={editingSH}
-          editForm={shEditForm} setEditForm={setShEditForm}
-          editSaving={shEditSaving} editError={shEditError}
-          onOpenEdit={openEditSH}
-          onEditSubmit={handleEditStakeholder}
-          onCancelEdit={() => { setEditingSH(null); setShEditError(''); }}
-        />
-      )}
-
-      {tab === 'goals' && (
-        <GoalsTab
-          goals={goals} isAr={isAr} clientId={clientId}
-          onManage={() => router.push(`/clients/${clientId}/goals`)}
-        />
-      )}
-
-      {tab === 'projects' && (
-        <ProjectsTab
-          projects={projects} goals={goals} isAr={isAr}
-          clientId={clientId}
-          onNewProject={() => router.push(`/projects/new?clientId=${clientId}`)}
-          onOpenProject={(id) => router.push(`/projects/${id}`)}
-        />
-      )}
-    </div>
+        </form>
+      </Modal>
+    </AppShell>
   );
 }
 
-// ─── Overview Tab ─────────────────────────────────────────────────────────────
+// ─── Main view ───────────────────────────────────────────────────────────────
 
-function OverviewTab({ client, goals, projects, isAr, goalsWithoutProjects }: {
-  client: Client; goals: ClientGoal[]; projects: Project[];
-  isAr: boolean; goalsWithoutProjects: number;
+function ClientView({
+  lang, client, clientId, stakeholders, goals, projects, reports, tab, setTab,
+  onEdit, onAddStakeholder, onOpenEditSH, onDeactivate, go,
+}: {
+  lang: Lang; client: Client; clientId: string;
+  stakeholders: Stakeholder[]; goals: ClientGoal[]; projects: Project[]; reports: Report[];
+  tab: Tab; setTab: (t: Tab) => void;
+  onEdit: () => void; onAddStakeholder: () => void;
+  onOpenEditSH: (s: Stakeholder) => void; onDeactivate: (id: string) => void;
+  go: (href: string) => void;
 }) {
-  function renderList(items: { ar: string; en: string }[] | string[], emptyMsg: string, accent: string) {
-    const texts = items.map((x: any) =>
-      typeof x === 'string' ? x : (isAr ? x.ar : x.en)
-    ).filter(Boolean);
+  const isAr = lang === 'ar';
+  const name = tx(client.name, lang);
+  const otherName = typeof client.name === 'string' ? '' : tx(client.name, isAr ? 'en' : 'ar');
 
-    if (texts.length === 0) return (
-      <p style={{ color: '#94a3b8', fontSize: 13, margin: 0, fontStyle: 'italic' }}>{emptyMsg}</p>
-    );
-    return (
-      <ul style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
-        {texts.map((item, i) => (
-          <li key={i} style={{ display: 'flex', gap: 8, marginBottom: 6, fontSize: 13, color: '#374151', alignItems: 'flex-start' }}>
-            <span style={{ color: accent, fontWeight: 700, flexShrink: 0 }}>›</span>
-            {item}
-          </li>
-        ))}
-      </ul>
-    );
-  }
+  const activeProjects   = projects.filter(p => p.status === 'active').length;
+  const redProjects      = projects.filter(p => p.ragStatus === 'red').length;
+  const pendingDecisions = client.pendingDecisionsCount ?? 0;
+  const goalsWithoutProjects = goals.filter(g => g.status === 'active' && (!g.linkedProjectIds || g.linkedProjectIds.length === 0)).length;
 
-  const activeGoals   = goals.filter(g => g.status === 'active').length;
-  const avgProgress   = goals.length
+  // KPI tiles (real data only)
+  const lastReport = reports[0];
+  const budgets    = projects.filter(p => typeof p.budget === 'number' && p.budget > 0);
+  const budget     = budgets.reduce((s, p) => s + (p.budget ?? 0), 0);
+  const spent      = projects.reduce((s, p) => s + (p.actualCost ?? 0), 0);
+  const upcoming   = projects
+    .filter(p => p.status !== 'completed' && p.status !== 'cancelled')
+    .map(p => ({ p, d: daysUntil(p.endDate) }))
+    .filter((x): x is { p: Project; d: number } => x.d != null && x.d >= 0)
+    .sort((a, b) => a.d - b.d)[0];
+  const decisionMaker = stakeholders.find(s => s.isDecisionMaker && s.isActive !== false) ?? stakeholders.find(s => s.isDecisionMaker);
+
+  // Engagement journey, derived from what exists for this client
+  const steps = [
+    { label: isAr ? 'ملف العميل' : 'Profile', done: true },
+    { label: isAr ? 'أصحاب المصلحة' : 'Stakeholders', done: stakeholders.length > 0 },
+    { label: isAr ? 'الأهداف' : 'Goals', done: goals.length > 0 },
+    { label: isAr ? 'المشاريع' : 'Projects', done: projects.length > 0 },
+    { label: isAr ? 'التقارير' : 'Reports', done: reports.length > 0 },
+  ];
+  const firstOpen = steps.findIndex(s => !s.done);
+  const current = firstOpen === -1 ? steps.length - 1 : firstOpen;
+
+  const TABS = [
+    { key: 'overview' as Tab, label: isAr ? 'نظرة عامة' : 'Overview' },
+    { key: 'stakeholders' as Tab, label: isAr ? 'أصحاب المصلحة' : 'Stakeholders', count: stakeholders.length },
+    { key: 'goals' as Tab, label: isAr ? 'الأهداف' : 'Goals', count: goals.length },
+    { key: 'projects' as Tab, label: isAr ? 'المشاريع' : 'Projects', count: projects.length },
+    { key: 'reports' as Tab, label: isAr ? 'التقارير' : 'Reports', count: reports.length },
+  ];
+
+  return (
+    <>
+      <Rise className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <Breadcrumbs items={[{ label: isAr ? 'العملاء' : 'Clients', href: '/clients' }, { label: name }]} />
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-ink-3 num">{isAr ? 'عميل منذ' : 'Client since'} {fmtDate(client.createdAt, lang)}</span>
+          <Button variant="secondary" size="sm" icon={<Pencil className="size-3.5" />} onClick={onEdit}>{isAr ? 'تعديل' : 'Edit'}</Button>
+        </div>
+      </Rise>
+
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-4">
+        {/* Profile card (ref 11) */}
+        <ProfileCard
+          className="xl:col-span-5"
+          avatar={<span className="grid place-items-center size-14 rounded-2xl bg-gradient-to-br from-brand to-brand-mid text-white text-xl font-semibold shrink-0">{(name || '?').trim().slice(0, 1)}</span>}
+          name={name}
+          sub={<span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><Building2 className="size-3.5" />{labelOf(SECTOR_LABELS, client.sector, lang)}{otherName && <span className="text-ink-3">· {otherName}</span>}</span>}
+          idLabel={`#${clientId.slice(0, 6).toUpperCase()}`}
+          tags={<>
+            <StatusChip map={HEALTH} value={client.relationshipHealth ?? 'green'} lang={lang} size="xs" />
+            <StatusChip map={CLIENT_STATUS} value={client.status} lang={lang} size="xs" dot={false} />
+            <Chip size="xs" tone="neutral">{labelOf(TYPE_LABELS, client.type, lang)}</Chip>
+          </>}
+          actions={<>
+            <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => go(`/projects/new?clientId=${clientId}`)}>{isAr ? 'مشروع' : 'Project'}</Button>
+            <Button size="sm" variant="secondary" icon={<UserPlus className="size-3.5" />} onClick={onAddStakeholder}>{isAr ? 'صاحب مصلحة' : 'Stakeholder'}</Button>
+            <Button size="sm" variant="secondary" icon={<Target className="size-3.5" />} onClick={() => go(`/clients/${clientId}/goals`)}>{isAr ? 'هدف' : 'Goal'}</Button>
+            <Button size="sm" variant="dark" icon={<FileText className="size-3.5" />} onClick={() => go(`/clients/${clientId}/reports/new`)}>{isAr ? 'تقرير' : 'Report'}</Button>
+            {decisionMaker?.email && <IconButton label={isAr ? `مراسلة ${decisionMaker.name}` : `Email ${decisionMaker.name}`} href={`mailto:${decisionMaker.email}`}><Mail className="size-4" /></IconButton>}
+            {decisionMaker?.phone && <IconButton label={isAr ? `الاتصال بـ ${decisionMaker.name}` : `Call ${decisionMaker.name}`} href={`tel:${decisionMaker.phone}`}><Phone className="size-4" /></IconButton>}
+            {client.website && <IconButton label={isAr ? 'الموقع الإلكتروني' : 'Website'} href={client.website}><Globe className="size-4" /></IconButton>}
+          </>}
+        >
+          <StatStrip className="mt-5 bg-surface/70" items={[
+            { label: isAr ? 'الأهداف' : 'Goals', value: fmtNum(goals.length, lang) },
+            { label: isAr ? 'المشاريع النشطة' : 'Active projects', value: <span className={cn(redProjects > 0 && 'text-bad')}>{fmtNum(activeProjects, lang)}</span> },
+            { label: isAr ? 'قرارات مطلوبة' : 'Decisions required', value: <span className={cn(pendingDecisions > 0 && 'text-bad')}>{fmtNum(pendingDecisions, lang)}</span> },
+          ]} />
+        </ProfileCard>
+
+        {/* KPI tiles (ref 11) */}
+        <Rise className="xl:col-span-7">
+          <div className="grid grid-cols-2 gap-4 h-full">
+            <KpiTile icon={<FileText className="size-4" />} label={isAr ? 'آخر تقرير' : 'Last report'}
+              value={lastReport ? fmtDate(lastReport.createdAt, lang, { day: 'numeric', month: 'short' }) : '—'}
+              sub={lastReport ? <StatusChip map={REPORT_STATUS} value={lastReport.status} lang={lang} size="xs" /> : (isAr ? 'لم يصدر أي تقرير بعد' : 'No report issued yet')}
+              onClick={lastReport ? () => go(`/reports/${lastReport.id}`) : undefined} />
+            <KpiTile icon={<Wallet className="size-4" />} label={isAr ? 'ميزانية المشاريع' : 'Project budget'}
+              value={budgets.length ? fmtMoney(budget, lang) : '—'} unit={budgets.length ? (isAr ? 'ر.س' : 'SAR') : undefined}
+              sub={budgets.length
+                ? (spent > 0 ? (isAr ? `المصروف ${fmtNum(Math.round((spent / budget) * 100), lang)}%` : `${Math.round((spent / budget) * 100)}% spent`) : (isAr ? `${fmtNum(budgets.length, lang)} مشروع بميزانية محددة` : `${budgets.length} budgeted project(s)`))
+                : (isAr ? 'لم تُحدَّد ميزانيات للمشاريع' : 'No project budgets set')} />
+            <KpiTile icon={<HeartPulse className="size-4" />} label={isAr ? 'صحة العلاقة' : 'Relationship health'}
+              value={HEALTH[client.relationshipHealth ?? 'green']?.[lang] ?? '—'} small
+              sub={redProjects > 0
+                ? <span className="text-bad">{isAr ? `${fmtNum(redProjects, lang)} مشروع متعثر` : `${redProjects} project(s) off track`}</span>
+                : (isAr ? 'لا توجد مشاريع متعثرة' : 'No projects off track')} />
+            <KpiTile dark icon={<CalendarClock className="size-4" />} label={isAr ? 'أقرب موعد تسليم' : 'Next deadline'}
+              value={upcoming ? relDays(upcoming.p.endDate, lang) : '—'} small
+              sub={upcoming ? <span className="line-clamp-1">{tx(upcoming.p.name, lang)}</span> : (isAr ? 'لا توجد مواعيد قادمة' : 'Nothing upcoming')}
+              onClick={upcoming ? () => go(`/projects/${upcoming.p.id}`) : undefined} />
+          </div>
+        </Rise>
+      </Stagger>
+
+      {/* Journey (ref 11) */}
+      <Rise className="mb-5">
+        <Card>
+          <JourneyStepper lang={lang} current={current}
+            steps={steps.map(s => ({ label: s.label, sub: s.done ? (isAr ? 'مكتمل' : 'Done') : undefined }))}
+            caption={<span className="text-[15px] font-semibold">{isAr ? 'مسار الارتباط مع العميل' : 'Engagement journey'}</span>} />
+        </Card>
+      </Rise>
+
+      <Rise className="mb-4">
+        <PillTabs<Tab> value={tab} onChange={setTab} items={TABS} />
+      </Rise>
+
+      {tab === 'overview' && (
+        <OverviewTab lang={lang} client={client} goals={goals} projects={projects} reports={reports} stakeholders={stakeholders}
+          goalsWithoutProjects={goalsWithoutProjects} />
+      )}
+      {tab === 'stakeholders' && (
+        <StakeholdersTab lang={lang} stakeholders={stakeholders} onAdd={onAddStakeholder} onEdit={onOpenEditSH} onDeactivate={onDeactivate} />
+      )}
+      {tab === 'goals' && (
+        <GoalsTab lang={lang} goals={goals} onManage={() => go(`/clients/${clientId}/goals`)} />
+      )}
+      {tab === 'projects' && (
+        <ProjectsTab lang={lang} projects={projects} goals={goals}
+          onNewProject={() => go(`/projects/new?clientId=${clientId}`)}
+          onOpenProject={id => go(`/projects/${id}`)} />
+      )}
+      {tab === 'reports' && (
+        <ReportsTab lang={lang} reports={reports} onNew={() => go(`/clients/${clientId}/reports/new`)} onOpen={id => go(`/reports/${id}`)} />
+      )}
+    </>
+  );
+}
+
+/** KPI tile (ref 11): small label, big value, one line under it; `dark` for the "next up" tile */
+function KpiTile({ icon, label, value, unit, sub, dark, small, onClick }: {
+  icon: React.ReactNode; label: string; value: React.ReactNode; unit?: string; sub?: React.ReactNode; dark?: boolean; small?: boolean; onClick?: () => void;
+}) {
+  return (
+    <Card tone={dark ? 'night' : 'default'} onClick={onClick} className="h-full flex flex-col min-h-[132px]">
+      <div className={cn('flex items-center gap-2 text-[12.5px]', dark ? 'text-white/70' : 'text-ink-3')}>
+        <span className={cn('grid place-items-center size-7 rounded-xl', dark ? 'bg-white/10 text-accent' : 'bg-brand-soft text-brand')}>{icon}</span>
+        {label}
+      </div>
+      <div className="mt-auto pt-4 flex items-baseline gap-1.5">
+        <span className={cn('num font-light tracking-tight leading-none', small ? 'text-[24px]' : 'text-[32px]', dark && 'text-white')}>{value}</span>
+        {unit && <span className={cn('text-[12px]', dark ? 'text-white/60' : 'text-ink-3')}>{unit}</span>}
+      </div>
+      {sub && <div className={cn('mt-2 text-[11.5px]', dark ? 'text-white/70' : 'text-ink-3')}>{sub}</div>}
+    </Card>
+  );
+}
+
+// ─── Overview tab ────────────────────────────────────────────────────────────
+
+function OverviewTab({ lang, client, goals, projects, reports, stakeholders, goalsWithoutProjects }: {
+  lang: Lang; client: Client; goals: ClientGoal[]; projects: Project[]; reports: Report[]; stakeholders: Stakeholder[];
+  goalsWithoutProjects: number;
+}) {
+  const isAr = lang === 'ar';
+  const activeGoals = goals.filter(g => g.status === 'active').length;
+  const avgProgress = goals.length
     ? Math.round(goals.reduce((a, b) => a + (b.progressPercentage ?? 0), 0) / goals.length)
     : 0;
 
+  const texts = (items: unknown[] | undefined) =>
+    (items ?? []).map(x => (typeof x === 'string' ? x : tx(x as { ar: string; en?: string }, lang))).filter(Boolean);
+
+  // Activity feed from real records (ref 13)
+  const events: { at: Date; item: Omit<FeedItem, 'when' | 'whenSub'> }[] = [];
+  for (const r of reports) { const d = toDate(r.createdAt); if (d) events.push({ at: d, item: { id: `r-${r.id}`, icon: <FileText className="size-3.5" />, title: tx(r.title, lang) || (isAr ? 'تقرير' : 'Report'), body: isAr ? 'أُنشئ تقرير للعميل' : 'Report created', tags: <StatusChip map={REPORT_STATUS} value={r.status} lang={lang} size="xs" /> } }); }
+  for (const p of projects) { const d = toDate(p.createdAt); if (d) events.push({ at: d, item: { id: `p-${p.id}`, icon: <FolderKanban className="size-3.5" />, title: tx(p.name, lang), body: isAr ? 'أُضيف مشروع' : 'Project added', tags: <StatusChip map={PROJECT_STATUS} value={p.status} lang={lang} size="xs" /> } }); }
+  for (const g of goals) { const d = toDate(g.createdAt); if (d) events.push({ at: d, item: { id: `g-${g.id}`, icon: <Target className="size-3.5" />, title: tx(g.name, lang), body: isAr ? 'أُضيف هدف' : 'Goal added' } }); }
+  for (const s of stakeholders) { const d = toDate(s.createdAt); if (d) events.push({ at: d, item: { id: `s-${s.id}`, icon: <Users2 className="size-3.5" />, title: s.name, body: isAr ? 'أُضيف صاحب مصلحة' : 'Stakeholder added' } }); }
+  const feed: FeedItem[] = events.sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, 8).map(e => ({
+    ...e.item,
+    when: fmtDate(e.at, lang, { day: 'numeric', month: 'short' }),
+    whenSub: String(e.at.getFullYear()),
+  }));
+
   return (
-    <div>
-      {/* Warning if goals without projects */}
+    <div className="space-y-4">
       {goalsWithoutProjects > 0 && (
-        <div style={{
-          display: 'flex', gap: 10, alignItems: 'center',
-          padding: '10px 16px', marginBottom: 16,
-          background: '#fef3c7', borderRadius: 8, fontSize: 13, color: '#92400e',
-          border: '1px solid #fbbf24',
-        }}>
-          <span>⚠️</span>
-          <span>
-            {isAr
-              ? `${goalsWithoutProjects} هدف نشط بدون مشاريع مرتبطة`
-              : `${goalsWithoutProjects} active goal(s) have no linked projects`}
-          </span>
-        </div>
+        <Alert tone="warn" icon={<TriangleAlert className="size-4" />}>
+          {isAr ? `${fmtNum(goalsWithoutProjects, lang)} هدف نشط دون مشاريع مرتبطة` : `${goalsWithoutProjects} active goal(s) have no linked projects`}
+        </Alert>
       )}
 
-      {/* Goals progress summary */}
-      {goals.length > 0 && (
-        <div style={{ ...card, marginBottom: 16, padding: '14px 18px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-navy)' }}>
-              {isAr ? 'متوسط تحقق الأهداف' : 'Average Goals Progress'}
-            </span>
-            <span style={{
-              fontSize: 16, fontWeight: 800,
-              color: avgProgress >= 70 ? '#15803d' : avgProgress >= 40 ? '#d97706' : '#dc2626',
-            }}>
-              {avgProgress}%
-            </span>
-          </div>
-          <div style={{ height: 8, background: '#e2e8f4', borderRadius: 4, overflow: 'hidden' }}>
-            <div style={{
-              height: '100%', borderRadius: 4,
-              background: avgProgress >= 70 ? '#15803d' : avgProgress >= 40 ? '#d97706' : '#dc2626',
-              width: `${avgProgress}%`, transition: 'width 0.4s',
-            }} />
-          </div>
-          <p style={{ margin: '6px 0 0', fontSize: 11, color: '#94a3b8' }}>
-            {isAr ? `${activeGoals} هدف نشط من أصل ${goals.length}` : `${activeGoals} active of ${goals.length} goals`}
-          </p>
-        </div>
-      )}
-
-      {/* Priorities / Pain Points / Success Criteria */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14 }}>
-        <SectionCard title={isAr ? 'الأولويات الاستراتيجية' : 'Strategic Priorities'} accent="#c9983a" icon="🎯">
-          {renderList(client.strategicPriorities ?? [], isAr ? 'لم تُضَف أولويات بعد' : 'No priorities added yet', '#c9983a')}
-        </SectionCard>
-        <SectionCard title={isAr ? 'نقاط الألم' : 'Pain Points'} accent="#dc2626" icon="⚡">
-          {renderList(client.painPoints ?? [], isAr ? 'لم تُضَف نقاط ألم بعد' : 'No pain points added yet', '#dc2626')}
-        </SectionCard>
-        <SectionCard title={isAr ? 'معايير النجاح' : 'Success Criteria'} accent="#15803d" icon="✓">
-          {renderList(client.successCriteria ?? [], isAr ? 'لم تُضَف معايير بعد' : 'No criteria added yet', '#15803d')}
-        </SectionCard>
-      </div>
-
-      {/* Additional info */}
-      {(client.website || client.notes) && (
-        <div style={{ ...card, marginTop: 14, padding: '12px 16px' }}>
-          {client.website && (
-            <p style={{ margin: 0, fontSize: 13 }}>
-              🌐 <a href={client.website} target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>
-                {client.website}
-              </a>
-            </p>
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-8 space-y-4">
+          {goals.length > 0 && (
+            <Rise>
+              <Card>
+                <CardHead title={isAr ? 'متوسط تحقق الأهداف' : 'Average goal progress'}
+                  subtitle={isAr ? `${fmtNum(activeGoals, lang)} هدف نشط من أصل ${fmtNum(goals.length, lang)}` : `${activeGoals} active of ${goals.length} goals`} />
+                <RulerBar label={isAr ? 'نسبة التحقق' : 'Progress'} value={avgProgress} target={70} />
+              </Card>
+            </Rise>
           )}
-          {client.notes && (
-            <p style={{ margin: client.website ? '6px 0 0' : 0, fontSize: 13, color: '#374151' }}>{client.notes}</p>
+
+          <Stagger className="grid md:grid-cols-3 gap-4">
+            <ListCard icon={<Crosshair className="size-4" />} tone="brand" title={isAr ? 'الأولويات الاستراتيجية' : 'Strategic priorities'}
+              items={texts(client.strategicPriorities)} empty={isAr ? 'لم تُضَف أولويات بعد' : 'No priorities added yet'} />
+            <ListCard icon={<Zap className="size-4" />} tone="bad" title={isAr ? 'التحديات الرئيسية' : 'Pain points'}
+              items={texts(client.painPoints)} empty={isAr ? 'لم تُضَف تحديات بعد' : 'No pain points added yet'} />
+            <ListCard icon={<CheckCircle2 className="size-4" />} tone="ok" title={isAr ? 'معايير النجاح' : 'Success criteria'}
+              items={texts(client.successCriteria)} empty={isAr ? 'لم تُضَف معايير بعد' : 'No criteria added yet'} />
+          </Stagger>
+
+          {(client.website || client.notes) && (
+            <Rise>
+              <Card>
+                {client.website && (
+                  <a href={client.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-[13px] text-info hover:underline break-all">
+                    <Globe className="size-4 shrink-0" />{client.website}
+                  </a>
+                )}
+                {client.notes && <p className={cn('text-[13px] text-ink-2 leading-relaxed', client.website && 'mt-2')}>{client.notes}</p>}
+              </Card>
+            </Rise>
           )}
         </div>
-      )}
+
+        <Rise className="xl:col-span-4">
+          <Card className="h-full">
+            <CardHead title={isAr ? 'آخر النشاطات' : 'Recent activity'} icon={<Sparkles className="size-4" />} />
+            <Feed items={feed} lang={lang} />
+          </Card>
+        </Rise>
+      </Stagger>
     </div>
   );
 }
 
-// ─── Stakeholders Tab ─────────────────────────────────────────────────────────
+function ListCard({ icon, tone, title, items, empty }: { icon: React.ReactNode; tone: Tone; title: string; items: string[]; empty: string }) {
+  const dot = tone === 'bad' ? 'bg-bad' : tone === 'ok' ? 'bg-ok' : 'bg-brand';
+  return (
+    <Rise>
+      <Card className="h-full">
+        <CardHead title={title} icon={<Chip tone={tone} size="xs" className="px-1.5">{icon}</Chip>} />
+        {items.length === 0 ? (
+          <p className="text-[12.5px] text-ink-3">{empty}</p>
+        ) : (
+          <ul className="space-y-2">
+            {items.map((t, i) => (
+              <li key={i} className="flex items-start gap-2 text-[13px] text-ink-2 leading-relaxed">
+                <span className={cn('mt-[7px] size-1.5 rounded-full shrink-0', dot)} />{t}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </Rise>
+  );
+}
 
-const SH_TYPE_OPTIONS: { value: StakeholderType; ar: string; en: string }[] = [
-  { value: 'decision_maker',    ar: 'صاحب قرار',   en: 'Decision Maker' },
-  { value: 'sponsor',           ar: 'راعي',         en: 'Sponsor' },
-  { value: 'technical_contact', ar: 'جهة تقنية',   en: 'Technical Contact' },
-  { value: 'reviewer',          ar: 'مراجع',        en: 'Reviewer' },
-  { value: 'other',             ar: 'أخرى',         en: 'Other' },
-];
+// ─── Stakeholders tab ────────────────────────────────────────────────────────
 
-const AUTH_OPTIONS: { value: StakeholderAuthorityLevel; ar: string; en: string }[] = [
-  { value: 'high',   ar: 'عالي',   en: 'High' },
-  { value: 'medium', ar: 'متوسط', en: 'Medium' },
-  { value: 'low',    ar: 'منخفض', en: 'Low' },
-];
-
-const AUTH_LEVEL_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  high:   { ar: 'صلاحية عالية',   en: 'High Authority',   bg: '#dcfce7', color: '#15803d' },
-  medium: { ar: 'صلاحية متوسطة', en: 'Medium Authority', bg: '#dbeafe', color: '#1d4ed8' },
-  low:    { ar: 'صلاحية منخفضة', en: 'Low Authority',    bg: '#f1f5f9', color: '#64748b' },
-  // legacy values
-  decision_maker:   { ar: 'صاحب قرار', en: 'Decision Maker',   bg: '#fef3c7', color: '#92400e' },
-  influencer:       { ar: 'مؤثر',       en: 'Influencer',       bg: '#ede9fe', color: '#6d28d9' },
-  stakeholder:      { ar: 'مصلحة',      en: 'Stakeholder',      bg: '#f1f5f9', color: '#64748b' },
-  technical_contact:{ ar: 'تقني',       en: 'Technical',        bg: '#dbeafe', color: '#1d4ed8' },
-};
+const SH_TYPE_OPTIONS: StakeholderType[] = ['decision_maker', 'sponsor', 'technical_contact', 'reviewer', 'other'];
+const AUTH_OPTIONS: StakeholderAuthorityLevel[] = ['high', 'medium', 'low'];
 
 const FREQ_OPTIONS: { value: CommunicationPreference['frequency']; ar: string; en: string }[] = [
-  { value: 'daily',     ar: 'يومي',         en: 'Daily' },
-  { value: 'weekly',    ar: 'أسبوعي',       en: 'Weekly' },
-  { value: 'bi_weekly', ar: 'كل أسبوعين',  en: 'Bi-weekly' },
-  { value: 'monthly',   ar: 'شهري',         en: 'Monthly' },
-  { value: 'as_needed', ar: 'عند الحاجة',  en: 'As Needed' },
+  { value: 'daily',     ar: 'يومي',        en: 'Daily' },
+  { value: 'weekly',    ar: 'أسبوعي',      en: 'Weekly' },
+  { value: 'bi_weekly', ar: 'كل أسبوعين', en: 'Bi-weekly' },
+  { value: 'monthly',   ar: 'شهري',        en: 'Monthly' },
+  { value: 'as_needed', ar: 'عند الحاجة', en: 'As needed' },
 ];
 
 const CHANNEL_OPTIONS: { value: CommunicationPreference['channel']; ar: string; en: string }[] = [
-  { value: 'email',     ar: 'بريد إلكتروني', en: 'Email' },
-  { value: 'phone',     ar: 'هاتف',           en: 'Phone' },
-  { value: 'whatsapp',  ar: 'واتساب',         en: 'WhatsApp' },
-  { value: 'teams',     ar: 'Teams',          en: 'Teams' },
-  { value: 'zoom',      ar: 'Zoom',           en: 'Zoom' },
-  { value: 'in_person', ar: 'حضوري',          en: 'In Person' },
+  { value: 'email',     ar: 'البريد الإلكتروني', en: 'Email' },
+  { value: 'phone',     ar: 'الهاتف',            en: 'Phone' },
+  { value: 'whatsapp',  ar: 'واتساب',            en: 'WhatsApp' },
+  { value: 'teams',     ar: 'Teams',             en: 'Teams' },
+  { value: 'zoom',      ar: 'Zoom',              en: 'Zoom' },
+  { value: 'in_person', ar: 'حضوري',             en: 'In person' },
 ];
 
-function StakeholdersTab({ stakeholders, isAr, showForm, setShowForm, form, setForm,
-  saving, error, onSubmit, addDraft, editDraft, onDeactivate,
-  editingSH, editForm, setEditForm, editSaving, editError, onOpenEdit, onEditSubmit, onCancelEdit,
-}: {
-  stakeholders: Stakeholder[]; isAr: boolean;
-  showForm: boolean; setShowForm: (v: boolean) => void;
-  form: CreateStakeholderInput; setForm: React.Dispatch<React.SetStateAction<CreateStakeholderInput>>;
-  saving: boolean; error: string;
-  onSubmit:     (e: React.FormEvent) => void;
-  addDraft:     FormDraft;
-  editDraft:    FormDraft;
-  onDeactivate: (id: string) => void;
-  editingSH:    Stakeholder | null;
-  editForm:     UpdateStakeholderInput;
-  setEditForm:  (f: UpdateStakeholderInput) => void;
-  editSaving:   boolean;
-  editError:    string;
-  onOpenEdit:   (s: Stakeholder) => void;
-  onEditSubmit: (e: React.FormEvent) => void;
-  onCancelEdit: () => void;
+type SHForm = CreateStakeholderInput | UpdateStakeholderInput;
+
+function StakeholderFields({ lang, f, setF }: { lang: Lang; f: SHForm; setF: (v: SHForm) => void }) {
+  const isAr = lang === 'ar';
+  const cf = f as Partial<CreateStakeholderInput>;
+  const pref = cf.communicationPreference ?? { channel: 'email', frequency: 'monthly' };
+  const dmLow = !!cf.isDecisionMaker && cf.authorityLevel === 'low';
+  return (
+    <div className="space-y-4">
+      <FormGrid cols={3}>
+        <Field label={isAr ? 'الاسم' : 'Name'} required>
+          <Input value={cf.name ?? ''} placeholder={isAr ? 'الاسم الكامل' : 'Full name'} onChange={e => setF({ ...cf, name: e.target.value } as SHForm)} />
+        </Field>
+        <Field label={isAr ? 'المسمى الوظيفي' : 'Job title'} required>
+          <Input value={cf.role ?? ''} placeholder={isAr ? 'مثال: وكيل الوزارة' : 'e.g. VP Engineering'} onChange={e => setF({ ...cf, role: e.target.value } as SHForm)} />
+        </Field>
+        <Field label={isAr ? 'البريد الإلكتروني' : 'Email'} required>
+          <Input type="email" dir="ltr" value={cf.email ?? ''} onChange={e => setF({ ...cf, email: e.target.value } as SHForm)} />
+        </Field>
+        <Field label={isAr ? 'رقم الهاتف' : 'Phone'}>
+          <Input dir="ltr" value={cf.phone ?? ''} placeholder="+966-5X-XXX-XXXX" onChange={e => setF({ ...cf, phone: e.target.value } as SHForm)} />
+        </Field>
+        <Field label={isAr ? 'نوع المشاركة' : 'Stakeholder type'} required>
+          <Select value={cf.stakeholderType ?? 'other'} onChange={e => setF({ ...cf, stakeholderType: e.target.value as StakeholderType } as SHForm)}>
+            {SH_TYPE_OPTIONS.map(t => <option key={t} value={t}>{STAKEHOLDER_TYPE[t][lang]}</option>)}
+          </Select>
+        </Field>
+        <Field label={isAr ? 'مستوى الصلاحية' : 'Authority level'}>
+          <Select invalid={dmLow} value={cf.authorityLevel ?? 'medium'} onChange={e => setF({ ...cf, authorityLevel: e.target.value as StakeholderAuthorityLevel } as SHForm)}>
+            {AUTH_OPTIONS.map(a => <option key={a} value={a}>{AUTH_LEVEL[a][lang]}</option>)}
+          </Select>
+        </Field>
+      </FormGrid>
+
+      <FormGrid>
+        <Field label={isAr ? 'قناة التواصل المفضلة' : 'Preferred channel'}>
+          <Select value={pref.channel ?? 'email'} onChange={e => setF({ ...cf, communicationPreference: { ...pref, channel: e.target.value as CommunicationPreference['channel'] } } as SHForm)}>
+            {CHANNEL_OPTIONS.map(c => <option key={c.value} value={c.value}>{c[lang]}</option>)}
+          </Select>
+        </Field>
+        <Field label={isAr ? 'وتيرة التواصل' : 'Frequency'}>
+          <Select value={pref.frequency ?? 'monthly'} onChange={e => setF({ ...cf, communicationPreference: { ...pref, frequency: e.target.value as CommunicationPreference['frequency'] } } as SHForm)}>
+            {FREQ_OPTIONS.map(o => <option key={o.value} value={o.value}>{o[lang]}</option>)}
+          </Select>
+        </Field>
+      </FormGrid>
+
+      <div className={cn('flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 transition-colors', cf.isDecisionMaker ? 'bg-warn/10 border-warn/30' : 'bg-surface-2 border-line')}>
+        <Toggle checked={!!cf.isDecisionMaker} onChange={v => setF({ ...cf, isDecisionMaker: v } as SHForm)}
+          label={<span className={cn('inline-flex items-center gap-1.5', cf.isDecisionMaker && 'font-semibold text-warn')}><Star className="size-3.5" />{isAr ? 'صاحب قرار رئيسي' : 'Primary decision maker'}</span>} />
+        {cf.isDecisionMaker && <span className="ms-auto text-[11.5px] text-warn">{isAr ? 'يتسلّم التقارير الرئيسية' : 'Receives key reports'}</span>}
+      </div>
+
+      {dmLow && (
+        <Alert tone="bad" icon={<TriangleAlert className="size-4" />}>
+          {isAr ? 'يجب أن يكون مستوى صلاحية صاحب القرار متوسطًا أو عاليًا' : 'Decision makers must have medium or high authority'}
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+function StakeholdersTab({ lang, stakeholders, onAdd, onEdit, onDeactivate }: {
+  lang: Lang; stakeholders: Stakeholder[]; onAdd: () => void; onEdit: (s: Stakeholder) => void; onDeactivate: (id: string) => void;
 }) {
-  // DM + low authority warning for add form
-  const addDMWarning = form.isDecisionMaker && form.authorityLevel === 'low';
-  // DM + low authority warning for edit form
-  const editDMWarning = editForm.isDecisionMaker && editForm.authorityLevel === 'low';
+  const isAr = lang === 'ar';
+  return (
+    <Card>
+      <CardHead
+        title={isAr ? `أصحاب المصلحة (${fmtNum(stakeholders.length, lang)})` : `Stakeholders (${stakeholders.length})`}
+        subtitle={isAr ? 'يحدد أصحاب المصلحة مَن يُشرَك في القرارات والتقارير.' : 'Stakeholders define who is involved in decisions and reports.'}
+        action={<Button size="sm" icon={<UserPlus className="size-3.5" />} onClick={onAdd}>{isAr ? 'إضافة شخص' : 'Add person'}</Button>}
+      />
+      {stakeholders.length === 0 ? (
+        <EmptyState lang={lang} icon={<Users2 className="size-6" />}
+          title={isAr ? 'لا يوجد أصحاب مصلحة بعد' : 'No stakeholders yet'}
+          body={isAr ? 'أصحاب المصلحة هم من يعتمد الأهداف والقرارات ويتسلّم التقارير. أضف صاحب قرار واحدًا على الأقل للبدء.' : 'Stakeholders approve goals, make decisions and receive reports. Add at least one decision maker to get started.'}
+          action={<Button onClick={onAdd} icon={<Plus className="size-4" />}>{isAr ? 'إضافة أول شخص' : 'Add first stakeholder'}</Button>} />
+      ) : (
+        <Stagger className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {stakeholders.map(s => (
+            <Rise key={s.id}><PersonCard s={s} lang={lang} onEdit={() => onEdit(s)} onDeactivate={() => onDeactivate(s.id)} /></Rise>
+          ))}
+        </Stagger>
+      )}
+    </Card>
+  );
+}
 
-  function StakeholderFormFields({ f, setF, isEdit }: {
-    f: CreateStakeholderInput | UpdateStakeholderInput;
-    setF: (val: any) => void;
-    isEdit?: boolean;
-  }) {
-    const cf = f as any;
-    return (
-      <>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <IFL label={isAr ? 'الاسم' : 'Name'} required>
-            <input style={iSt} value={cf.name ?? ''} placeholder={isAr ? 'الاسم الكامل' : 'Full name'}
-              onChange={e => setF({ ...cf, name: e.target.value })} />
-          </IFL>
-          <IFL label={isAr ? 'المسمى الوظيفي' : 'Job Title'} required>
-            <input style={iSt} value={cf.role ?? ''} placeholder={isAr ? 'مثال: وكيل وزارة' : 'e.g. VP Engineering'}
-              onChange={e => setF({ ...cf, role: e.target.value })} />
-          </IFL>
-          <IFL label={isAr ? 'البريد الإلكتروني' : 'Email'} required>
-            <input style={iSt} type="email" value={cf.email ?? ''}
-              onChange={e => setF({ ...cf, email: e.target.value })} />
-          </IFL>
-          <IFL label={isAr ? 'رقم الهاتف' : 'Phone'}>
-            <input style={iSt} value={cf.phone ?? ''} placeholder="+966-5X-XXX-XXXX"
-              onChange={e => setF({ ...cf, phone: e.target.value })} />
-          </IFL>
-          <IFL label={isAr ? 'نوع المشاركة' : 'Stakeholder Type'} required>
-            <select style={iSt} value={cf.stakeholderType ?? 'other'}
-              onChange={e => setF({ ...cf, stakeholderType: e.target.value as StakeholderType })}>
-              {SH_TYPE_OPTIONS.map(t => <option key={t.value} value={t.value}>{isAr ? t.ar : t.en}</option>)}
-            </select>
-          </IFL>
-          <IFL label={isAr ? 'مستوى الصلاحية' : 'Authority Level'}>
-            <select style={{
-              ...iSt,
-              borderColor: (cf.isDecisionMaker && cf.authorityLevel === 'low') ? '#dc2626' : undefined,
-            }} value={cf.authorityLevel ?? 'medium'}
-              onChange={e => setF({ ...cf, authorityLevel: e.target.value as StakeholderAuthorityLevel })}>
-              {AUTH_OPTIONS.map(a => <option key={a.value} value={a.value}>{isAr ? a.ar : a.en}</option>)}
-            </select>
-          </IFL>
+/** Person card with contact buttons (ref 7) */
+function PersonCard({ s, lang, onEdit, onDeactivate }: { s: Stakeholder; lang: Lang; onEdit: () => void; onDeactivate: () => void }) {
+  const isAr = lang === 'ar';
+  const channel = CHANNEL_OPTIONS.find(c => c.value === (s.communicationPreference?.channel ?? 'email'));
+  return (
+    <motion.div whileHover={{ y: -2 }} transition={{ duration: 0.25, ease: EASE }}
+      className={cn('h-full rounded-inner border p-4 flex flex-col', s.isDecisionMaker ? 'bg-warn/5 border-warn/30' : 'bg-surface-2 border-line/70')}>
+      <div className="flex items-start gap-3">
+        <div className="relative">
+          <Avatar name={s.name} size={44} />
+          {s.isDecisionMaker && <span className="absolute -bottom-1 -end-1 grid place-items-center size-5 rounded-full bg-warn text-white ring-2 ring-surface"><Star className="size-3" /></span>}
         </div>
-
-        {/* Second row: channel + frequency */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <IFL label={isAr ? 'قناة التواصل المفضلة' : 'Preferred Channel'}>
-            <select style={iSt} value={cf.communicationPreference?.channel ?? 'email'}
-              onChange={e => setF({ ...cf, communicationPreference: { ...cf.communicationPreference, channel: e.target.value as CommunicationPreference['channel'] } })}>
-              {CHANNEL_OPTIONS.map(c => <option key={c.value} value={c.value}>{isAr ? c.ar : c.en}</option>)}
-            </select>
-          </IFL>
-          <IFL label={isAr ? 'تواتر التواصل' : 'Frequency'}>
-            <select style={iSt} value={cf.communicationPreference?.frequency ?? 'monthly'}
-              onChange={e => setF({ ...cf, communicationPreference: { ...cf.communicationPreference, frequency: e.target.value as CommunicationPreference['frequency'] } })}>
-              {FREQ_OPTIONS.map(f => <option key={f.value} value={f.value}>{isAr ? f.ar : f.en}</option>)}
-            </select>
-          </IFL>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-[14px] truncate">{s.name}</div>
+          <div className="text-[12px] text-ink-3 truncate">{s.role || '—'}</div>
         </div>
+      </div>
+      <div className="flex flex-wrap gap-1.5 mt-3">
+        {s.isDecisionMaker && <Chip tone="warn" size="xs" icon={<Star className="size-3" />}>{isAr ? 'صاحب قرار' : 'Decision maker'}</Chip>}
+        <StatusChip map={STAKEHOLDER_TYPE} value={s.stakeholderType} lang={lang} size="xs" dot={false} />
+        <StatusChip map={AUTH_LEVEL} value={s.authorityLevel as string} lang={lang} size="xs" dot={false} />
+      </div>
+      <div className="mt-3 space-y-1 text-[12px] text-ink-2 min-w-0">
+        <div className="flex items-center gap-1.5 truncate" dir="ltr"><Mail className="size-3.5 text-ink-3 shrink-0" /><span className="truncate">{s.email}</span></div>
+        {s.phone && <div className="flex items-center gap-1.5 truncate" dir="ltr"><Phone className="size-3.5 text-ink-3 shrink-0" /><span className="truncate num">{s.phone}</span></div>}
+        <div className="flex items-center gap-1.5 text-ink-3"><Radio className="size-3.5 shrink-0" />{channel ? channel[lang] : (s.communicationPreference?.channel ?? 'email')}</div>
+      </div>
+      <div className="flex items-center gap-1.5 mt-auto pt-4">
+        {s.email && <IconButton label={isAr ? 'مراسلة' : 'Email'} href={`mailto:${s.email}`} className="size-8"><Mail className="size-3.5" /></IconButton>}
+        {s.phone && <IconButton label={isAr ? 'اتصال' : 'Call'} href={`tel:${s.phone}`} className="size-8"><Phone className="size-3.5" /></IconButton>}
+        <div className="flex-1" />
+        <Button size="sm" variant="secondary" icon={<Pencil className="size-3" />} onClick={onEdit}>{isAr ? 'تعديل' : 'Edit'}</Button>
+        <IconButton label={isAr ? 'إلغاء التفعيل' : 'Deactivate'} variant="ghost" className="size-8 hover:text-bad" onClick={onDeactivate}><UserX className="size-3.5" /></IconButton>
+      </div>
+    </motion.div>
+  );
+}
 
-        {/* isDecisionMaker toggle */}
-        <label style={{
-          display: 'flex', alignItems: 'center', gap: 10, fontSize: 13,
-          marginBottom: 10, cursor: 'pointer',
-          padding: '8px 12px', borderRadius: 8,
-          background: cf.isDecisionMaker ? '#fef3c7' : '#f8fafc',
-          border: `1px solid ${cf.isDecisionMaker ? '#fbbf24' : 'var(--color-border)'}`,
-          transition: 'all 0.15s',
-        }}>
-          <input type="checkbox" checked={!!cf.isDecisionMaker}
-            onChange={e => setF({ ...cf, isDecisionMaker: e.target.checked })}
-            style={{ width: 15, height: 15, accentColor: '#c9983a' }} />
-          <span style={{ fontWeight: cf.isDecisionMaker ? 700 : 400, color: cf.isDecisionMaker ? '#92400e' : '#374151' }}>
-            {isAr ? '⭐ صاحب قرار رئيسي' : '⭐ Primary decision maker'}
-          </span>
-          {cf.isDecisionMaker && (
-            <span style={{ fontSize: 10, color: '#92400e', marginInlineStart: 'auto' }}>
-              {isAr ? 'يتلقى التقارير الرئيسية' : 'Receives key reports'}
-            </span>
-          )}
-        </label>
+// ─── Goals tab ───────────────────────────────────────────────────────────────
 
-        {/* DM + low authority warning */}
-        {cf.isDecisionMaker && cf.authorityLevel === 'low' && (
-          <div style={{ padding: '8px 12px', background: '#fef2f2', borderRadius: 6, fontSize: 12, color: '#dc2626', marginBottom: 8 }}>
-            ⚠️ {isAr ? 'صاحب القرار يجب أن يكون مستوى صلاحيته متوسطاً أو عالياً' : 'Decision makers must have medium or high authority level'}
+function GoalsTab({ lang, goals, onManage }: { lang: Lang; goals: ClientGoal[]; onManage: () => void }) {
+  const isAr = lang === 'ar';
+  return (
+    <Card>
+      <CardHead title={isAr ? `الأهداف (${fmtNum(goals.length, lang)})` : `Goals (${goals.length})`}
+        action={<Button size="sm" icon={<Target className="size-3.5" />} onClick={onManage}>{isAr ? 'إدارة الأهداف' : 'Manage goals'}</Button>} />
+      {goals.length === 0 ? (
+        <EmptyState lang={lang} icon={<Target className="size-6" />}
+          title={isAr ? 'لا توجد أهداف بعد' : 'No goals yet'}
+          body={isAr ? 'الأهداف هي الأساس الذي يُبنى عليه كل مشروع.' : 'Goals are the foundation for every project.'}
+          action={<Button onClick={onManage} icon={<Plus className="size-4" />}>{isAr ? 'إضافة أول هدف' : 'Add first goal'}</Button>} />
+      ) : (
+        <Stagger className="grid lg:grid-cols-2 gap-3">
+          {goals.map(goal => {
+            const pct = goal.progressPercentage ?? 0;
+            const noProjects = !goal.linkedProjectIds || goal.linkedProjectIds.length === 0;
+            const kpiName = goal.kpiName ? tx(goal.kpiName, lang) : '';
+            return (
+              <Rise key={goal.id}>
+                <div className="h-full rounded-inner bg-surface-2 border border-line/70 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[14px] leading-snug">{tx(goal.name, lang)}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <StatusChip map={PRIORITY} value={goal.priority} lang={lang} size="xs" />
+                        <StatusChip map={GOAL_STATUS} value={goal.status} lang={lang} size="xs" dot={false} />
+                      </div>
+                      {goal.ownerName && <div className="text-[12px] text-ink-3 mt-1.5">{goal.ownerName}{goal.ownerRole && ` · ${goal.ownerRole}`}</div>}
+                    </div>
+                    <span className={cn('num text-[22px] font-light leading-none shrink-0', pct >= 70 ? 'text-ok' : pct >= 40 ? 'text-warn' : 'text-bad')}>{fmtNum(pct, lang)}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-surface-3 overflow-hidden mt-3">
+                    <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, pct)}%` }} transition={{ duration: 0.8, ease: EASE }}
+                      className={cn('h-full rounded-full', pct >= 70 ? 'bg-ok' : pct >= 40 ? 'bg-warn' : 'bg-bad')} />
+                  </div>
+                  {kpiName && (
+                    <StatStrip className="mt-3 bg-surface" items={[
+                      { label: isAr ? 'المؤشر' : 'KPI', value: <span className="text-[12.5px] font-normal">{kpiName}</span> },
+                      { label: isAr ? 'الحالي' : 'Current', value: `${fmtNum(goal.currentValue ?? 0, lang)} ${goal.unit ?? ''}` },
+                      { label: isAr ? 'المستهدف' : 'Target', value: `${fmtNum(goal.targetValue ?? 0, lang)} ${goal.unit ?? ''}` },
+                    ]} />
+                  )}
+                  {noProjects && goal.status === 'active' && (
+                    <Chip tone="warn" size="xs" className="mt-3" icon={<TriangleAlert className="size-3" />}>
+                      {isAr ? 'لا توجد مشاريع مرتبطة بهذا الهدف' : 'No projects linked to this goal'}
+                    </Chip>
+                  )}
+                </div>
+              </Rise>
+            );
+          })}
+        </Stagger>
+      )}
+    </Card>
+  );
+}
+
+// ─── Projects tab ────────────────────────────────────────────────────────────
+
+function ProjectsTab({ lang, projects, goals, onNewProject, onOpenProject }: {
+  lang: Lang; projects: Project[]; goals: ClientGoal[]; onNewProject: () => void; onOpenProject: (id: string) => void;
+}) {
+  const isAr = lang === 'ar';
+  const goalNames = (p: Project) => (p.linkedGoalIds ?? [])
+    .map(gId => goals.find(g => g.id === gId))
+    .filter(Boolean)
+    .map(g => tx(g!.name, lang))
+    .join('، ');
+
+  const columns: Column<Project>[] = [
+    {
+      key: 'name', header: isAr ? 'المشروع' : 'Project', sort: p => tx(p.name, lang),
+      cell: p => (
+        <div className="min-w-[220px]">
+          <div className="font-medium line-clamp-1">{tx(p.name, lang)}</div>
+          <div className="text-[11.5px] text-ink-3 truncate"><span className="num">{p.ref}</span>{goalNames(p) && <> · <Target className="size-3 inline-block -mt-0.5" /> {goalNames(p)}</>}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'progress', header: isAr ? 'التقدم' : 'Progress', sort: p => p.progressPercentage ?? p.completionPercentage ?? 0,
+      cell: p => {
+        const v = p.progressPercentage ?? p.completionPercentage ?? 0;
+        return (
+          <div className="flex items-center gap-2 min-w-[120px]">
+            <div className="h-1.5 flex-1 rounded-full bg-surface-3 overflow-hidden">
+              <motion.div initial={{ width: 0 }} animate={{ width: `${Math.min(100, v)}%` }} transition={{ duration: 0.8, ease: EASE }}
+                className={cn('h-full rounded-full', v >= 70 ? 'bg-ok' : v >= 40 ? 'bg-warn' : 'bg-bad')} />
+            </div>
+            <span className="num text-[12px] text-ink-2 w-9 text-end">{Math.round(v)}%</span>
           </div>
-        )}
-      </>
-    );
-  }
+        );
+      },
+    },
+    { key: 'end', header: isAr ? 'النهاية' : 'End', hideBelow: 'md', sort: p => toDate(p.endDate)?.getTime() ?? 0, cell: p => <span className="num text-[12.5px] text-ink-2">{fmtDate(p.endDate, lang)}</span> },
+    { key: 'rag', header: isAr ? 'الصحة' : 'Health', sort: p => ({ red: 0, amber: 1, green: 2 } as Record<string, number>)[p.ragStatus ?? 'green'], cell: p => <StatusChip map={RAG} value={p.ragStatus ?? 'green'} lang={lang} size="xs" /> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: p => p.status, cell: p => <StatusChip map={PROJECT_STATUS} value={p.status} lang={lang} size="xs" dot={false} /> },
+  ];
 
   return (
-    <div>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 15, color: 'var(--color-navy)' }}>
-            {isAr ? `أصحاب المصلحة (${stakeholders.length})` : `Stakeholders (${stakeholders.length})`}
-          </h3>
-          <p style={{ margin: '2px 0 0', fontSize: 11, color: '#94a3b8' }}>
-            {isAr
-              ? 'أصحاب المصلحة يحددون من يُشرك في القرارات والتقارير'
-              : 'Stakeholders define who is involved in decisions and reports'}
-          </p>
-        </div>
-        <button onClick={() => { setShowForm(!showForm); }} style={btnPri}>
-          {showForm ? (isAr ? '✕ إلغاء' : '✕ Cancel') : (isAr ? '+ إضافة شخص' : '+ Add Person')}
-        </button>
-      </div>
-
-      {/* Add form */}
-      {showForm && (
-        <div style={{ ...card, marginBottom: 16, borderColor: 'var(--color-gold, #c9983a)', borderWidth: 1.5 }}>
-          <h4 style={{ margin: '0 0 14px', fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? 'إضافة صاحب مصلحة جديد' : 'Add New Stakeholder'}
-          </h4>
-          <DraftNotice draft={addDraft} />
-          <form onSubmit={onSubmit}>
-            <StakeholderFormFields f={form} setF={(v) => setForm(v)} />
-            {error && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 8 }}>{error}</p>}
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="submit" disabled={saving || addDMWarning}
-                style={{ ...btnPri, opacity: (saving || addDMWarning) ? 0.5 : 1 }}>
-                {saving ? '...' : (isAr ? '✓ إضافة' : '✓ Add')}
-              </button>
-              <SaveDraftButton draft={addDraft} />
-              <button type="button" onClick={() => setShowForm(false)} style={btnSec}>
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Empty state */}
-      {stakeholders.length === 0 && !showForm && (
-        <div style={{ textAlign: 'center', padding: '52px 20px' }}>
-          <div style={{ fontSize: 44, marginBottom: 14 }}>👥</div>
-          <h3 style={{ margin: '0 0 8px', fontSize: 17, color: 'var(--color-navy)' }}>
-            {isAr ? 'لا يوجد أصحاب مصلحة بعد' : 'No stakeholders yet'}
-          </h3>
-          <p style={{ margin: '0 0 8px', fontSize: 13, color: '#64748b', maxWidth: 380, marginInline: 'auto' }}>
-            {isAr
-              ? 'أصحاب المصلحة هم من يُصادق على الأهداف والقرارات ويستلم التقارير — أضف صاحب قرار واحد على الأقل للبدء'
-              : 'Stakeholders approve goals, make decisions, and receive reports — add at least one decision maker to get started'}
-          </p>
-          <button onClick={() => setShowForm(true)} style={{ ...btnPri, padding: '9px 20px' }}>
-            {isAr ? '+ إضافة أول شخص' : '+ Add First Stakeholder'}
-          </button>
-        </div>
-      )}
-
-      {/* Stakeholder list */}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {stakeholders.map(s => {
-          const typeMeta  = STAKEHOLDER_TYPE_META[s.stakeholderType] ?? STAKEHOLDER_TYPE_META.other;
-          const authMeta  = AUTH_LEVEL_META[s.authorityLevel as string] ?? AUTH_LEVEL_META.medium;
-          const isEditing = editingSH?.id === s.id;
-
-          return (
-            <div key={s.id} style={{ ...card, padding: 0, overflow: 'hidden' }}>
-              {/* Card header */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px' }}>
-                {/* Avatar */}
-                <div style={{
-                  width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
-                  background: s.isDecisionMaker ? '#fef3c7' : '#e2e8f4',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  fontWeight: 800, fontSize: 16,
-                  color: s.isDecisionMaker ? '#92400e' : 'var(--color-navy)',
-                  border: s.isDecisionMaker ? '2px solid #fbbf24' : '2px solid transparent',
-                }}>
-                  {s.name.charAt(0)}
-                </div>
-
-                {/* Info */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--color-navy)' }}>{s.name}</span>
-                    {/* DM badge — prominent */}
-                    {s.isDecisionMaker && (
-                      <span style={{
-                        fontSize: 10, padding: '2px 7px', borderRadius: 10,
-                        background: '#fef3c7', color: '#92400e', fontWeight: 700,
-                        border: '1px solid #fbbf24',
-                      }}>
-                        ⭐ {isAr ? 'صاحب قرار' : 'Decision Maker'}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 12, color: '#64748b', marginTop: 2, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {s.role && <span>{s.role}</span>}
-                    <span>·</span>
-                    <span>{s.email}</span>
-                    {s.phone && <><span>·</span><span>{s.phone}</span></>}
-                  </div>
-                </div>
-
-                {/* Right badges */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                  {/* Stakeholder type */}
-                  <span style={{
-                    fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 600,
-                    background: typeMeta.bg, color: typeMeta.color, whiteSpace: 'nowrap',
-                  }}>
-                    {isAr ? typeMeta.ar : typeMeta.en}
-                  </span>
-                  {/* Authority level */}
-                  <span style={{
-                    fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 600,
-                    background: authMeta.bg, color: authMeta.color, whiteSpace: 'nowrap',
-                  }}>
-                    {isAr ? authMeta.ar : authMeta.en}
-                  </span>
-                  {/* Channel */}
-                  <span style={{ fontSize: 10, color: '#94a3b8' }}>
-                    📡 {s.communicationPreference?.channel ?? 'email'}
-                  </span>
-                </div>
-
-                {/* Actions */}
-                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                  <button onClick={() => isEditing ? onCancelEdit() : onOpenEdit(s)}
-                    style={{ ...btnSec, padding: '4px 10px', fontSize: 11 }}>
-                    {isEditing ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'تعديل' : 'Edit')}
-                  </button>
-                  <button onClick={() => onDeactivate(s.id)}
-                    title={isAr ? 'إلغاء التفعيل' : 'Deactivate'}
-                    style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 14, padding: '4px 6px' }}>
-                    ○
-                  </button>
-                </div>
-              </div>
-
-              {/* Inline edit form */}
-              {isEditing && (
-                <div style={{ borderTop: '1px solid var(--color-border)', padding: '14px 14px 12px', background: '#fafbfc' }}>
-                  <DraftNotice draft={editDraft} />
-                  <form onSubmit={onEditSubmit}>
-                    <StakeholderFormFields f={editForm} setF={setEditForm} isEdit />
-                    {editError && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 8 }}>{editError}</p>}
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <button type="submit" disabled={editSaving || editDMWarning}
-                        style={{ ...btnPri, padding: '6px 14px', fontSize: 12, opacity: (editSaving || editDMWarning) ? 0.5 : 1 }}>
-                        {editSaving ? '...' : (isAr ? '✓ حفظ' : '✓ Save')}
-                      </button>
-                      <SaveDraftButton draft={editDraft} style={{ padding: '6px 12px', fontSize: 12 }} />
-                      <button type="button" onClick={onCancelEdit} style={{ ...btnSec, padding: '6px 14px', fontSize: 12 }}>
-                        {isAr ? 'إلغاء' : 'Cancel'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <Card>
+      <CardHead title={isAr ? `المشاريع (${fmtNum(projects.length, lang)})` : `Projects (${projects.length})`}
+        action={<Button size="sm" icon={<Plus className="size-3.5" />} onClick={onNewProject}>{isAr ? 'مشروع جديد' : 'New project'}</Button>} />
+      <DataTable lang={lang} rows={projects} columns={columns} rowKey={p => p.id} onRowClick={p => onOpenProject(p.id)}
+        empty={<EmptyState lang={lang} icon={<FolderKanban className="size-6" />}
+          title={isAr ? 'لا توجد مشاريع مرتبطة بهذا العميل' : 'No projects linked to this client'}
+          action={<Button onClick={onNewProject} icon={<Plus className="size-4" />}>{isAr ? 'إنشاء مشروع' : 'Create project'}</Button>} />} />
+    </Card>
   );
 }
 
-// ─── Goals Tab ────────────────────────────────────────────────────────────────
+// ─── Reports tab ─────────────────────────────────────────────────────────────
 
-function GoalsTab({ goals, isAr, clientId, onManage }: {
-  goals: ClientGoal[]; isAr: boolean; clientId: string; onManage: () => void;
-}) {
+function ReportsTab({ lang, reports, onNew, onOpen }: { lang: Lang; reports: Report[]; onNew: () => void; onOpen: (id: string) => void }) {
+  const isAr = lang === 'ar';
+  const columns: Column<Report>[] = [
+    { key: 'title', header: isAr ? 'التقرير' : 'Report', sort: r => tx(r.title, lang), cell: r => <span className="font-medium line-clamp-1 min-w-[220px] block">{tx(r.title, lang) || '—'}</span> },
+    { key: 'created', header: isAr ? 'تاريخ الإنشاء' : 'Created', sort: r => toDate(r.createdAt)?.getTime() ?? 0, cell: r => <span className="num text-[12.5px] text-ink-2">{fmtDate(r.createdAt, lang)}</span> },
+    { key: 'delivered', header: isAr ? 'تاريخ التسليم' : 'Delivered', hideBelow: 'md', sort: r => toDate(r.deliveredAt)?.getTime() ?? 0, cell: r => <span className="num text-[12.5px] text-ink-3">{fmtDate(r.deliveredAt, lang)}</span> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: r => r.status, cell: r => <StatusChip map={REPORT_STATUS} value={r.status} lang={lang} size="xs" /> },
+  ];
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h3 style={{ margin: 0, fontSize: 15, color: 'var(--color-navy)' }}>
-          {isAr ? `الأهداف (${goals.length})` : `Goals (${goals.length})`}
-        </h3>
-        <button onClick={onManage} style={btnPri}>{isAr ? 'إدارة الأهداف' : 'Manage Goals'}</button>
-      </div>
-
-      {goals.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '48px 20px' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>🎯</div>
-          <p style={{ color: '#64748b', fontSize: 14, marginBottom: 16 }}>
-            {isAr ? 'لا توجد أهداف — الأهداف هي أساس كل مشروع' : 'No goals yet — goals are the foundation for every project'}
-          </p>
-          <button onClick={onManage} style={btnPri}>{isAr ? '+ إضافة أول هدف' : '+ Add First Goal'}</button>
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gap: 12 }}>
-        {goals.map(goal => {
-          const pMeta = GOAL_PRIORITY_META[goal.priority] ?? GOAL_PRIORITY_META.medium;
-          const pct   = goal.progressPercentage ?? 0;
-          const noProjects = !goal.linkedProjectIds || goal.linkedProjectIds.length === 0;
-          const kpiName    = goal.kpiName ? getName(goal.kpiName, isAr) : '';
-
-          return (
-            <div key={goal.id} style={{ ...card }}>
-              {/* Goal header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--color-navy)' }}>
-                      {getName(goal.name, isAr)}
-                    </span>
-                    <span style={{
-                      fontSize: 10, padding: '1px 7px', borderRadius: 20, fontWeight: 700,
-                      background: `${pMeta.color}18`, color: pMeta.color,
-                    }}>
-                      {isAr ? pMeta.ar : pMeta.en}
-                    </span>
-                    <span style={{
-                      fontSize: 10, padding: '1px 7px', borderRadius: 20,
-                      background: '#f1f5f9', color: '#64748b',
-                    }}>
-                      {goal.status}
-                    </span>
-                  </div>
-                  {goal.ownerName && (
-                    <p style={{ margin: '3px 0 0', fontSize: 12, color: '#94a3b8' }}>
-                      👤 {goal.ownerName}
-                      {goal.ownerRole && ` — ${goal.ownerRole}`}
-                    </p>
-                  )}
-                </div>
-                <span style={{
-                  fontSize: 18, fontWeight: 800, lineHeight: 1,
-                  color: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                  flexShrink: 0, marginInlineStart: 12,
-                }}>
-                  {pct}%
-                </span>
-              </div>
-
-              {/* Progress bar */}
-              <div style={{ height: 6, background: '#e2e8f4', borderRadius: 3, overflow: 'hidden', marginBottom: 10 }}>
-                <div style={{
-                  height: '100%', borderRadius: 3,
-                  background: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                  width: `${pct}%`, transition: 'width 0.4s',
-                }} />
-              </div>
-
-              {/* KPI row */}
-              {kpiName && (
-                <div style={{
-                  display: 'flex', gap: 16, fontSize: 12, color: '#374151',
-                  background: '#f8fafc', borderRadius: 6, padding: '7px 12px', marginBottom: 8,
-                }}>
-                  <span style={{ fontWeight: 500 }}>📊 {kpiName}</span>
-                  <span style={{ color: '#64748b' }}>
-                    {isAr ? 'الحالي:' : 'Current:'} <strong>{goal.currentValue ?? 0} {goal.unit}</strong>
-                  </span>
-                  <span style={{ color: '#64748b' }}>
-                    {isAr ? 'الهدف:' : 'Target:'} <strong>{goal.targetValue ?? 0} {goal.unit}</strong>
-                  </span>
-                </div>
-              )}
-
-              {/* No-project warning */}
-              {noProjects && goal.status === 'active' && (
-                <div style={{
-                  display: 'flex', gap: 6, alignItems: 'center',
-                  fontSize: 11, color: '#d97706', padding: '4px 8px',
-                  background: '#fef3c7', borderRadius: 4,
-                }}>
-                  ⚠️ {isAr ? 'لا توجد مشاريع مرتبطة بهذا الهدف' : 'No projects linked to this goal'}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <Card>
+      <CardHead title={isAr ? `التقارير (${fmtNum(reports.length, lang)})` : `Reports (${reports.length})`}
+        action={<Button size="sm" variant="dark" icon={<FileText className="size-3.5" />} onClick={onNew}>{isAr ? 'تقرير جديد' : 'New report'}</Button>} />
+      <DataTable lang={lang} rows={reports} columns={columns} rowKey={r => r.id} onRowClick={r => onOpen(r.id)} initialSort={{ key: 'created', dir: 'desc' }}
+        empty={<EmptyState lang={lang} icon={<FileText className="size-6" />}
+          title={isAr ? 'لا توجد تقارير لهذا العميل' : 'No reports for this client'}
+          body={isAr ? 'أنشئ التقرير الأول ليتابع العميل التقدم المحرز.' : 'Create the first report so the client can follow progress.'}
+          action={<Button onClick={onNew} icon={<Plus className="size-4" />}>{isAr ? 'إنشاء تقرير' : 'Create report'}</Button>} />} />
+    </Card>
   );
 }
 
-// ─── Projects Tab ─────────────────────────────────────────────────────────────
+// ─── Edit client form ────────────────────────────────────────────────────────
 
-function ProjectsTab({ projects, goals, isAr, clientId, onNewProject, onOpenProject }: {
-  projects: Project[]; goals: ClientGoal[];
-  isAr: boolean; clientId: string;
-  onNewProject: () => void;
-  onOpenProject: (id: string) => void;
-}) {
-  return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h3 style={{ margin: 0, fontSize: 15, color: 'var(--color-navy)' }}>
-          {isAr ? `المشاريع (${projects.length})` : `Projects (${projects.length})`}
-        </h3>
-        <button onClick={onNewProject} style={btnPri}>{isAr ? '+ مشروع جديد' : '+ New Project'}</button>
-      </div>
+const SECTOR_OPTS: string[] = ['government', 'semi_government', 'healthcare', 'education', 'finance', 'technology', 'energy', 'infrastructure', 'private', 'other'];
+const TYPE_OPTS: string[] = ['government', 'semi_gov', 'private', 'internal', 'ngo', 'other'];
+const STATUS_OPTS: ClientStatus[] = ['draft', 'active', 'on_hold', 'archived'];
+const RAG_OPTS: RAGStatus[] = ['green', 'amber', 'red'];
 
-      {projects.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '48px 20px' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>📁</div>
-          <p style={{ color: '#64748b', fontSize: 14, marginBottom: 16 }}>
-            {isAr ? 'لا توجد مشاريع مرتبطة بهذا العميل' : 'No projects linked to this client'}
-          </p>
-          <button onClick={onNewProject} style={btnPri}>{isAr ? '+ إنشاء مشروع' : '+ Create Project'}</button>
-        </div>
-      )}
-
-      <div style={{ display: 'grid', gap: 12 }}>
-        {projects.map(p => {
-          const pRag    = RAG_META[p.ragStatus ?? 'green'];
-          const pStatus = PROJECT_STATUS_META[p.status] ?? PROJECT_STATUS_META.planned;
-          const pct     = p.progressPercentage ?? p.completionPercentage ?? 0;
-
-          // Find linked goal names
-          const linkedGoalNames = (p.linkedGoalIds ?? [])
-            .map(gId => goals.find(g => g.id === gId))
-            .filter(Boolean)
-            .map(g => getName(g!.name, isAr))
-            .join(', ');
-
-          return (
-            <div key={p.id} onClick={() => onOpenProject(p.id)}
-              style={{ ...card, cursor: 'pointer', transition: 'box-shadow 0.15s' }}
-              onMouseEnter={e => e.currentTarget.style.boxShadow = '0 4px 16px rgba(15,31,61,0.1)'}
-              onMouseLeave={e => e.currentTarget.style.boxShadow = '0 1px 4px rgba(15,31,61,0.06)'}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  {/* Name + badges */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                    <span style={{ fontFamily: 'monospace', fontSize: 10, color: '#94a3b8', fontWeight: 700 }}>
-                      {p.ref}
-                    </span>
-                    <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--color-navy)' }}>
-                      {getName(p.name, isAr)}
-                    </span>
-                    <span style={{
-                      fontSize: 10, padding: '1px 7px', borderRadius: 20, fontWeight: 600,
-                      background: pStatus.bg, color: pStatus.color,
-                    }}>
-                      {isAr ? pStatus.ar : pStatus.en}
-                    </span>
-                  </div>
-
-                  {/* Linked goals */}
-                  {linkedGoalNames && (
-                    <p style={{ margin: '0 0 8px', fontSize: 12, color: '#64748b' }}>
-                      🎯 {linkedGoalNames}
-                    </p>
-                  )}
-
-                  {/* Progress bar */}
-                  <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3, fontSize: 11, color: '#94a3b8' }}>
-                      <span>{isAr ? 'التقدم' : 'Progress'}</span>
-                      <span style={{ fontWeight: 600, color: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626' }}>
-                        {pct}%
-                      </span>
-                    </div>
-                    <div style={{ height: 5, background: '#e2e8f4', borderRadius: 3, overflow: 'hidden' }}>
-                      <div style={{
-                        height: '100%', borderRadius: 3,
-                        background: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                        width: `${pct}%`,
-                      }} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* RAG */}
-                <div style={{ textAlign: 'center', flexShrink: 0 }}>
-                  <div style={{
-                    width: 36, height: 36, borderRadius: '50%',
-                    background: pRag.bg, border: `2px solid ${pRag.color}40`,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: 16,
-                  }}>
-                    {pRag.dot}
-                  </div>
-                  <div style={{ fontSize: 9, color: pRag.color, marginTop: 2, fontWeight: 600 }}>
-                    {isAr ? pRag.ar : pRag.en}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ─── Edit Client Form ──────────────────────────────────────────────────────────
-
-const SECTOR_OPTS: { value: string; ar: string; en: string }[] = [
-  { value: 'government',     ar: 'حكومي',           en: 'Government' },
-  { value: 'semi_government',ar: 'شبه حكومي',       en: 'Semi-Government' },
-  { value: 'healthcare',     ar: 'الرعاية الصحية',  en: 'Healthcare' },
-  { value: 'education',      ar: 'التعليم',          en: 'Education' },
-  { value: 'finance',        ar: 'المالية',          en: 'Finance' },
-  { value: 'technology',     ar: 'التقنية',          en: 'Technology' },
-  { value: 'energy',         ar: 'الطاقة',           en: 'Energy' },
-  { value: 'infrastructure', ar: 'البنية التحتية',   en: 'Infrastructure' },
-  { value: 'private',        ar: 'خاص',              en: 'Private' },
-  { value: 'other',          ar: 'أخرى',             en: 'Other' },
-];
-const TYPE_OPTS: { value: string; ar: string; en: string }[] = [
-  { value: 'government',      ar: 'حكومي',           en: 'Government' },
-  { value: 'semi_gov',        ar: 'شبه حكومي',       en: 'Semi-Gov' },
-  { value: 'private',         ar: 'خاص',             en: 'Private' },
-  { value: 'internal',        ar: 'داخلي',           en: 'Internal' },
-  { value: 'ngo',             ar: 'منظمة',           en: 'NGO' },
-  { value: 'other',           ar: 'أخرى',            en: 'Other' },
-];
-const STATUS_OPTS: { value: ClientStatus; ar: string; en: string }[] = [
-  { value: 'draft',    ar: 'مسودة',  en: 'Draft' },
-  { value: 'active',   ar: 'نشط',    en: 'Active' },
-  { value: 'on_hold',  ar: 'موقوف',  en: 'On Hold' },
-  { value: 'archived', ar: 'مؤرشف', en: 'Archived' },
-];
-const RAG_OPTS: { value: RAGStatus; ar: string; en: string; dot: string }[] = [
-  { value: 'green', ar: 'جيد',             en: 'Good',    dot: '🟢' },
-  { value: 'amber', ar: 'يحتاج انتباهاً', en: 'At Risk', dot: '🟡' },
-  { value: 'red',   ar: 'حرج',             en: 'Critical',dot: '🔴' },
-];
-
-function toLines(items: { ar: string; en: string }[] | string[] | undefined): string {
-  return (items ?? []).map((x: any) => typeof x === 'string' ? x : (x.ar || x.en)).join('\n');
+function toLines(items: unknown[] | undefined): string {
+  return (items ?? []).map(x => (typeof x === 'string' ? x : ((x as { ar?: string; en?: string }).ar || (x as { en?: string }).en || ''))).join('\n');
 }
 function fromLines(text: string): { ar: string; en: string }[] {
   return text.split('\n').map((l: string) => l.trim()).filter(Boolean).map((l: string) => ({ ar: l, en: l }));
 }
 
-function EditForm({ isAr, form, setForm, error, saving, draft, onSubmit, onCancel }: {
-  isAr: boolean; form: UpdateClientInput; setForm: (f: UpdateClientInput) => void;
+function EditForm({ lang, form, setForm, error, saving, draft, onSubmit, onCancel }: {
+  lang: Lang; form: UpdateClientInput; setForm: (f: UpdateClientInput) => void;
   error: string; saving: boolean; draft: FormDraft; onSubmit: (e: React.FormEvent) => void; onCancel: () => void;
 }) {
-  const name = form.name ?? { ar: '', en: '' };
+  const isAr = lang === 'ar';
+  const name = (form.name ?? { ar: '', en: '' }) as { ar: string; en: string };
   return (
-    <div style={{ ...card, marginBottom: 16, borderColor: 'var(--color-gold, #c9983a)', borderWidth: 1.5 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-          {isAr ? 'تعديل بيانات العميل' : 'Edit Client'}
-        </h3>
-        <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
-      </div>
+    <>
       <DraftNotice draft={draft} />
-      <form onSubmit={onSubmit}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <IFL label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}>
-            <input style={iSt} value={name.ar} dir="rtl"
-              onChange={e => setForm({ ...form, name: { ar: e.target.value, en: name.en } })} />
-          </IFL>
-          <IFL label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}>
-            <input style={iSt} value={name.en} dir="ltr"
-              onChange={e => setForm({ ...form, name: { ar: name.ar, en: e.target.value } })} />
-          </IFL>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <FormGrid>
+          <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}>
+            <Input value={name.ar} dir="rtl" onChange={e => setForm({ ...form, name: { ar: e.target.value, en: name.en } })} />
+          </Field>
+          <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}>
+            <Input value={name.en} dir="ltr" onChange={e => setForm({ ...form, name: { ar: name.ar, en: e.target.value } })} />
+          </Field>
+        </FormGrid>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label={isAr ? 'النوع' : 'Type'}>
+            <Select value={form.type ?? ''} onChange={e => setForm({ ...form, type: e.target.value as ClientType })}>
+              {TYPE_OPTS.map(t => <option key={t} value={t}>{labelOf(TYPE_LABELS, t, lang)}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'القطاع' : 'Sector'}>
+            <Select value={form.sector ?? ''} onChange={e => setForm({ ...form, sector: e.target.value as ClientSector })}>
+              {SECTOR_OPTS.map(s => <option key={s} value={s}>{labelOf(SECTOR_LABELS, s, lang)}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الحالة' : 'Status'}>
+            <Select value={form.status ?? 'active'} onChange={e => setForm({ ...form, status: e.target.value as ClientStatus })}>
+              {STATUS_OPTS.map(s => <option key={s} value={s}>{CLIENT_STATUS[s][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'صحة العلاقة' : 'Health'}>
+            <Select value={(form.relationshipHealth as string) ?? 'green'} onChange={e => setForm({ ...form, relationshipHealth: e.target.value as RAGStatus })}>
+              {RAG_OPTS.map(r => <option key={r} value={r}>{HEALTH[r][lang]}</option>)}
+            </Select>
+          </Field>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <IFL label={isAr ? 'النوع' : 'Type'}>
-            <select style={iSt} value={form.type ?? ''}
-              onChange={e => setForm({ ...form, type: e.target.value as ClientType })}>
-              {TYPE_OPTS.map(t => <option key={t.value} value={t.value}>{isAr ? t.ar : t.en}</option>)}
-            </select>
-          </IFL>
-          <IFL label={isAr ? 'القطاع' : 'Sector'}>
-            <select style={iSt} value={form.sector ?? ''}
-              onChange={e => setForm({ ...form, sector: e.target.value as ClientSector })}>
-              {SECTOR_OPTS.map(s => <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>)}
-            </select>
-          </IFL>
-          <IFL label={isAr ? 'الحالة' : 'Status'}>
-            <select style={iSt} value={form.status ?? 'active'}
-              onChange={e => setForm({ ...form, status: e.target.value as ClientStatus })}>
-              {STATUS_OPTS.map(s => <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>)}
-            </select>
-          </IFL>
-          <IFL label={isAr ? 'صحة العلاقة' : 'Health'}>
-            <select style={iSt} value={(form.relationshipHealth as string) ?? 'green'}
-              onChange={e => setForm({ ...form, relationshipHealth: e.target.value as RAGStatus })}>
-              {RAG_OPTS.map(r => <option key={r.value} value={r.value}>{r.dot} {isAr ? r.ar : r.en}</option>)}
-            </select>
-          </IFL>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 12 }}>
-          <IFL label={isAr ? 'الأولويات الاستراتيجية' : 'Strategic Priorities'}
-               hint={isAr ? 'سطر لكل أولوية' : 'One per line'}>
-            <textarea style={{ ...iSt, height: 80, resize: 'vertical' }}
-              value={toLines(form.strategicPriorities)}
-              onChange={e => setForm({ ...form, strategicPriorities: fromLines(e.target.value) })} />
-          </IFL>
-          <IFL label={isAr ? 'نقاط الألم' : 'Pain Points'} hint={isAr ? 'سطر لكل نقطة' : 'One per line'}>
-            <textarea style={{ ...iSt, height: 80, resize: 'vertical' }}
-              value={toLines(form.painPoints)}
-              onChange={e => setForm({ ...form, painPoints: fromLines(e.target.value) })} />
-          </IFL>
-          <IFL label={isAr ? 'معايير النجاح' : 'Success Criteria'} hint={isAr ? 'سطر لكل معيار' : 'One per line'}>
-            <textarea style={{ ...iSt, height: 80, resize: 'vertical' }}
-              value={toLines(form.successCriteria)}
-              onChange={e => setForm({ ...form, successCriteria: fromLines(e.target.value) })} />
-          </IFL>
-        </div>
-        <div style={{ marginBottom: 12 }}>
-          <IFL label={isAr ? 'الموقع الإلكتروني' : 'Website'}>
-            <input style={iSt} value={form.website ?? ''}
-              onChange={e => setForm({ ...form, website: e.target.value })} placeholder="https://..." />
-          </IFL>
-        </div>
-        {error && <p style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>{error}</p>}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="submit" disabled={saving} style={{ ...btnPri, opacity: saving ? 0.6 : 1 }}>
-            {saving ? '...' : (isAr ? '✓ حفظ' : '✓ Save')}
-          </button>
+        <FormGrid cols={3}>
+          <Field label={isAr ? 'الأولويات الاستراتيجية' : 'Strategic priorities'} hint={isAr ? 'سطر لكل أولوية' : 'One per line'}>
+            <Textarea value={toLines(form.strategicPriorities)} onChange={e => setForm({ ...form, strategicPriorities: fromLines(e.target.value) })} />
+          </Field>
+          <Field label={isAr ? 'التحديات الرئيسية' : 'Pain points'} hint={isAr ? 'سطر لكل تحدٍّ' : 'One per line'}>
+            <Textarea value={toLines(form.painPoints)} onChange={e => setForm({ ...form, painPoints: fromLines(e.target.value) })} />
+          </Field>
+          <Field label={isAr ? 'معايير النجاح' : 'Success criteria'} hint={isAr ? 'سطر لكل معيار' : 'One per line'}>
+            <Textarea value={toLines(form.successCriteria)} onChange={e => setForm({ ...form, successCriteria: fromLines(e.target.value) })} />
+          </Field>
+        </FormGrid>
+        <Field label={isAr ? 'الموقع الإلكتروني' : 'Website'}>
+          <Input dir="ltr" value={form.website ?? ''} placeholder="https://…" onChange={e => setForm({ ...form, website: e.target.value })} />
+        </Field>
+        {error && <Alert tone="bad">{error}</Alert>}
+        <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-line">
+          <Button type="submit" loading={saving} icon={<Save className="size-4" />}>{isAr ? 'حفظ' : 'Save'}</Button>
           <SaveDraftButton draft={draft} />
-          <button type="button" onClick={onCancel} style={btnSec}>{isAr ? 'إلغاء' : 'Cancel'}</button>
+          <Button type="button" variant="ghost" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
         </div>
       </form>
-    </div>
+    </>
   );
 }
-
-// ─── Reusable components ──────────────────────────────────────────────────────
-
-function SectionCard({ title, accent, icon, children }: {
-  title: string; accent: string; icon: string; children: React.ReactNode;
-}) {
-  return (
-    <div style={{ ...card }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <span style={{ fontSize: 16 }}>{icon}</span>
-        <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>{title}</h3>
-        <div style={{ flex: 1, height: 1, background: `${accent}30` }} />
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function SummaryMetric({ label, value, alert, muted }: {
-  label: string; value: string | number; alert?: boolean; muted?: boolean;
-}) {
-  return (
-    <div style={{ flex: 1, textAlign: 'center', padding: '0 12px', borderInlineEnd: '1px solid var(--color-border)' }}>
-      <div style={{
-        fontSize: 22, fontWeight: 800, lineHeight: 1,
-        color: muted ? '#cbd5e1' : alert && Number(value) > 0 ? '#dc2626' : 'var(--color-navy)',
-      }}>
-        {value}
-      </div>
-      <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 3, lineHeight: 1.3 }}>{label}</div>
-    </div>
-  );
-}
-
-function QuickAction({ label, onClick, primary }: { label: string; onClick: () => void; primary?: boolean }) {
-  return (
-    <button onClick={onClick} style={{
-      padding: '5px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-      borderRadius: 6, border: 'none',
-      background: primary ? 'var(--color-navy, #0f1f3d)' : 'rgba(255,255,255,0.1)',
-      color: primary ? '#fff' : 'var(--color-navy, #0f1f3d)',
-      ...(primary ? {} : { border: '1px solid var(--color-border)', background: '#fff' }),
-    }}>
-      {label}
-    </button>
-  );
-}
-
-function IFL({ label, children, hint, required }: {
-  label: string; children: React.ReactNode; hint?: string; required?: boolean;
-}) {
-  return (
-    <div>
-      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: hint ? 2 : 4 }}>
-        {label}{required && <span style={{ color: '#dc2626' }}> *</span>}
-      </label>
-      {hint && <p style={{ margin: '0 0 3px', fontSize: 9, color: '#94a3b8' }}>{hint}</p>}
-      {children}
-    </div>
-  );
-}
-
-function Spinner({ isAr }: { isAr: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8', fontSize: 14 }}>{isAr ? 'جار التحميل...' : 'Loading...'}</span>
-    </div>
-  );
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const card: React.CSSProperties = {
-  background: 'var(--color-bg-card, #fff)',
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 12, padding: 18,
-  boxShadow: '0 1px 4px rgba(15,31,61,0.06)',
-};
-
-const iSt: React.CSSProperties = {
-  width: '100%', padding: '7px 10px', fontSize: 13,
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 7, background: '#fff', color: 'var(--color-navy, #0f1f3d)',
-  outline: 'none', boxSizing: 'border-box',
-};
-
-const btnPri: React.CSSProperties = {
-  padding: '7px 16px', fontSize: 12, fontWeight: 600,
-  background: 'var(--color-navy, #0f1f3d)', color: '#fff',
-  border: 'none', borderRadius: 7, cursor: 'pointer',
-};
-
-const btnSec: React.CSSProperties = {
-  padding: '7px 16px', fontSize: 12, fontWeight: 500,
-  background: 'transparent', color: 'var(--color-navy, #0f1f3d)',
-  border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 7, cursor: 'pointer',
-};

@@ -9,6 +9,9 @@ import { bootstrapProfile } from '@/lib/services/adminService';
 import { doc, getDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase/config';
 import type { UserRole } from '@/lib/types';
+import { ShieldCheck, CircleCheckBig, TriangleAlert, Info } from 'lucide-react';
+import { BootScreen } from '@/components/shell/Shell';
+import { Card, Button, Field, Input, Select, Alert, PillTabs, Rise, Stagger } from '@/components/nq';
 
 // Filled from the invitation (userSetupTokens/{email}); empty until it loads.
 const ORG_ID_DEFAULT = '';
@@ -71,7 +74,7 @@ export default function AdminSetupPage() {
         setHasToken(true);
         setTokenNote(
           form.locale === 'ar'
-            ? `تمت دعوتك من قِبل مدير النظام — تم تعبئة البيانات تلقائياً`
+            ? `تمت دعوتك من قِبل مدير النظام، وعُبّئت بياناتك تلقائيًا`
             : `You have been invited by a system administrator — details pre-filled`
         );
       })
@@ -90,12 +93,12 @@ export default function AdminSetupPage() {
     // reject anything else), so there is nothing to submit without one.
     if (!hasToken) {
       setError(isAr
-        ? 'محتاج دعوة من مدير النظام قبل ما تكمّل. اطلب منه يدعوك بنفس الإيميل ده.'
+        ? 'تحتاج إلى دعوة من مدير النظام قبل المتابعة. اطلب منه دعوتك باستخدام هذا البريد الإلكتروني.'
         : 'You need an invitation from an administrator first. Ask them to invite this email.');
       return;
     }
     if (!form.displayName.trim()) {
-      setError(isAr ? 'الاسم بالعربي مطلوب' : 'Arabic name is required');
+      setError(isAr ? 'الاسم بالعربية مطلوب' : 'Arabic name is required');
       return;
     }
     if (!form.orgId.trim()) {
@@ -129,213 +132,151 @@ export default function AdminSetupPage() {
   }
 
   return (
-    <div dir={isAr ? 'rtl' : 'ltr'} style={{
-      minHeight: '100vh', background: '#f4f6fb',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '24px',
-      fontFamily: isAr ? "'Noto Kufi Arabic',sans-serif" : "'Plus Jakarta Sans',sans-serif",
-    }}>
-      <div style={{ width: '100%', maxWidth: 520 }}>
+    <div dir={isAr ? 'rtl' : 'ltr'} className="min-h-screen grid place-items-center px-4 py-10">
+      <Stagger className="w-full max-w-[520px]">
 
         {/* Logo */}
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg,#0f1f3d,#1e3a6e)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke="#c9983a" strokeWidth={2}>
-                <path d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-            </div>
-            <div style={{ textAlign: 'start' }}>
-              <div style={{ fontSize: 16, fontWeight: 800, color: '#0f1f3d' }}>نسق PMO</div>
-              <div style={{ fontSize: 11, color: '#c9983a', fontWeight: 600 }}>من الهدف إلى الأثر</div>
+        <Rise className="text-center mb-8">
+          <div className="inline-flex items-center gap-3 mb-2">
+            <svg viewBox="0 0 40 40" width={44} height={44} aria-hidden>
+              <polygon points="20,2 36,11 36,29 20,38 4,29 4,11" fill="rgb(var(--brand))" />
+              <polygon points="20,9 30,15 30,25 20,31 10,25 10,15" fill="rgb(var(--accent))" />
+            </svg>
+            <div className="text-start">
+              <div className="text-[16px] font-semibold text-ink">نسق PMO</div>
+              <div className="text-[11.5px] text-brand font-medium">من الهدف إلى الأثر</div>
             </div>
           </div>
-          <h1 style={{ margin: '16px 0 6px', fontSize: 22, fontWeight: 800, color: '#0f1f3d' }}>
-            {isAr ? 'إعداد حساب المسؤول' : 'Admin Account Setup'}
+          <h1 className="text-[26px] font-semibold tracking-tight text-ink mt-4">
+            {isAr ? 'إعداد حساب المسؤول' : 'Admin account setup'}
           </h1>
-          <p style={{ margin: 0, fontSize: 13, color: '#8694b0', lineHeight: 1.6 }}>
+          <p className="text-[13px] text-ink-3 mt-1.5 leading-relaxed">
             {isAr
-              ? `تسجيل الدخول كـ: ${user.email} — يُرجى إكمال ملف حسابك`
-              : `Signed in as ${user.email} — please complete your profile`}
+              ? <>تم تسجيل الدخول باسم: <span dir="ltr" className="num text-ink-2">{user.email}</span>. يُرجى استكمال ملف حسابك.</>
+              : <>Signed in as <span className="num text-ink-2">{user.email}</span> — please complete your profile</>}
           </p>
-        </div>
+        </Rise>
 
         {/* Invite token banner */}
         {hasToken && tokenNote && (
-          <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '10px 16px', marginBottom: 16, fontSize: 13, color: '#166534', display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span>✅</span><span>{tokenNote}</span>
-          </div>
+          <Rise className="mb-4">
+            <Alert tone="ok" icon={<CircleCheckBig className="size-4" />}>{tokenNote}</Alert>
+          </Rise>
         )}
 
         {/* Card */}
-        <div style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 16, padding: 28, boxShadow: '0 4px 24px rgba(15,31,61,.08)' }}>
-
-          {success ? (
-            <div style={{ textAlign: 'center', padding: '24px 0' }}>
-              <div style={{ fontSize: 52, marginBottom: 16 }}>✅</div>
-              <h2 style={{ margin: '0 0 10px', color: '#059669', fontSize: 18, fontWeight: 700 }}>
-                {isAr ? 'تم إنشاء الحساب بنجاح!' : 'Profile created successfully!'}
-              </h2>
-              <p style={{ margin: 0, color: '#8694b0', fontSize: 13 }}>
-                {isAr ? 'جار توجيهك لتشغيل البيانات التجريبية...' : 'Redirecting to seed data setup...'}
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* Language toggle */}
-              <div style={{ display: 'flex', gap: 8, marginBottom: 22, justifyContent: 'flex-end' }}>
-                {(['ar', 'en'] as const).map(l => (
-                  <button key={l} onClick={() => setForm(f => ({ ...f, locale: l }))} style={{
-                    padding: '4px 14px', borderRadius: 8, fontSize: 12, fontWeight: 700,
-                    border: '1px solid #e2e8f4', cursor: 'pointer',
-                    background: form.locale === l ? '#0f1f3d' : 'transparent',
-                    color: form.locale === l ? '#fff' : '#4a5673',
-                    transition: 'background .15s',
-                  }}>
-                    {l === 'ar' ? 'العربية' : 'English'}
-                  </button>
-                ))}
+        <Rise>
+          <Card className="p-6 sm:p-7 shadow-lift">
+            {success ? (
+              <div className="text-center py-6">
+                <span className="inline-grid place-items-center size-14 rounded-2xl bg-ok/12 text-ok mb-4"><CircleCheckBig className="size-7" /></span>
+                <h2 className="text-[18px] font-semibold text-ok">
+                  {isAr ? 'تم إنشاء الحساب بنجاح' : 'Profile created successfully!'}
+                </h2>
+                <p className="text-[13px] text-ink-3 mt-1.5">
+                  {isAr ? 'جارٍ توجيهك إلى صفحة البيانات التجريبية…' : 'Redirecting to seed data setup...'}
+                </p>
               </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-                {/* Display Name AR */}
-                <div>
-                  <label style={labelStyle}>
-                    {isAr ? 'الاسم بالعربي *' : 'Arabic Name *'}
-                  </label>
-                  <input
-                    dir="rtl"
-                    value={form.displayName}
-                    onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))}
-                    placeholder="أحمد بدير"
-                    style={inputStyle}
-                  />
+            ) : (
+              <>
+                {/* Language toggle */}
+                <div className="flex items-center justify-between gap-3 mb-6">
+                  <span className="inline-flex items-center gap-2 text-[13px] font-medium text-ink-2"><ShieldCheck className="size-4 text-brand" />{isAr ? 'بيانات الحساب' : 'Account details'}</span>
+                  <PillTabs<'ar' | 'en'> size="sm" value={form.locale} onChange={l => setForm(f => ({ ...f, locale: l }))} items={[
+                    { key: 'ar', label: 'العربية' },
+                    { key: 'en', label: 'English' },
+                  ]} />
                 </div>
 
-                {/* Display Name EN */}
-                <div>
-                  <label style={labelStyle}>
-                    {isAr ? 'الاسم بالإنجليزي' : 'English Name'}
-                  </label>
-                  <input
-                    dir="ltr"
-                    value={form.displayNameEn}
-                    onChange={e => setForm(f => ({ ...f, displayNameEn: e.target.value }))}
-                    placeholder="Ahmed Bedeer"
-                    style={inputStyle}
-                  />
-                </div>
+                <div className="flex flex-col gap-4">
+                  {/* Display Name AR */}
+                  <Field label={isAr ? 'الاسم بالعربية' : 'Arabic name'} required>
+                    <Input
+                      dir="rtl"
+                      value={form.displayName}
+                      onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))}
+                      placeholder="أحمد بدير"
+                    />
+                  </Field>
 
-                {/* Org ID */}
-                <div>
-                  <label style={labelStyle}>
-                    {isAr ? 'معرّف المؤسسة *' : 'Organisation ID *'}
-                  </label>
-                  <input
-                    dir="ltr"
-                    value={form.orgId}
-                    readOnly
-                    aria-readonly="true"
-                    style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 13, background: '#f8fafc', color: '#475569' }}
-                  />
-                  <p style={{ margin: '4px 0 0', fontSize: 11, color: '#94a3b8' }}>
+                  {/* Display Name EN */}
+                  <Field label={isAr ? 'الاسم بالإنجليزية' : 'English name'}>
+                    <Input
+                      dir="ltr"
+                      value={form.displayNameEn}
+                      onChange={e => setForm(f => ({ ...f, displayNameEn: e.target.value }))}
+                      placeholder="Ahmed Bedeer"
+                    />
+                  </Field>
+
+                  {/* Org ID */}
+                  <Field label={isAr ? 'معرّف المؤسسة' : 'Organisation ID'} required hint={isAr ? 'يُحدَّد من الدعوة التي وصلتك' : 'Set by your invitation'}>
+                    <Input
+                      dir="ltr"
+                      value={form.orgId}
+                      readOnly
+                      aria-readonly="true"
+                      className="num bg-surface-2 text-ink-2"
+                    />
+                  </Field>
+
+                  {/* Role */}
+                  <Field label={isAr ? 'الدور الوظيفي' : 'Role'} required>
+                    <Select
+                      value={form.role}
+                      disabled
+                      aria-describedby="role-from-invite"
+                    >
+                      {ROLES.map(r => (
+                        <option key={r.value} value={r.value}>
+                          {isAr ? r.ar : r.en}
+                        </option>
+                      ))}
+                      {!ROLES.some(r => r.value === form.role) && (
+                        <option value={form.role}>{form.role}</option>
+                      )}
+                    </Select>
+                    <p id="role-from-invite" className="text-[11.5px] text-ink-3 mt-1.5">
+                      {isAr ? 'يحدّد مدير النظام دورك في الدعوة' : 'Your role is set by the administrator in the invitation'}
+                    </p>
+                  </Field>
+
+                  {/* Error */}
+                  {error && <Alert tone="bad" icon={<TriangleAlert className="size-4" />}>{error}</Alert>}
+
+                  {/* Info box */}
+                  <Alert tone="info" icon={<Info className="size-4" />}>
+                    <strong>{isAr ? 'ملاحظة:' : 'Note:'}</strong>{' '}
                     {isAr
-                      ? 'محددة من الدعوة اللي وصلتك'
-                      : 'Set by your invitation'}
-                  </p>
+                      ? 'يُنفَّذ هذا الإعداد مرة واحدة، ويُنشئ ملف حسابك في قاعدة البيانات. بعد الإنشاء ستُحوَّل إلى صفحة البيانات التجريبية.'
+                      : 'This setup runs once and creates your user profile in the database. After creation you will be redirected to the seed data page.'}
+                  </Alert>
+
+                  {/* Submit */}
+                  <Button size="lg" className="mt-1 w-full" onClick={handleSubmit} disabled={saving} loading={saving}>
+                    {saving
+                      ? (isAr ? 'جارٍ الحفظ…' : 'Saving...')
+                      : (isAr ? 'إنشاء الحساب والمتابعة' : 'Create profile & continue')}
+                  </Button>
                 </div>
-
-                {/* Role */}
-                <div>
-                  <label style={labelStyle}>
-                    {isAr ? 'الدور الوظيفي *' : 'Role *'}
-                  </label>
-                  <select
-                    value={form.role}
-                    disabled
-                    aria-describedby="role-from-invite"
-                    style={{ ...inputStyle, background: '#f8fafc', color: '#475569' }}
-                  >
-                    {ROLES.map(r => (
-                      <option key={r.value} value={r.value}>
-                        {isAr ? r.ar : r.en}
-                      </option>
-                    ))}
-                    {!ROLES.some(r => r.value === form.role) && (
-                      <option value={form.role}>{form.role}</option>
-                    )}
-                  </select>
-                  <p id="role-from-invite" style={{ margin: '4px 0 0', fontSize: 11, color: '#94a3b8' }}>
-                    {isAr ? 'الدور بيحدده مدير النظام في الدعوة' : 'Your role is set by the administrator in the invitation'}
-                  </p>
-                </div>
-
-                {/* Error */}
-                {error && (
-                  <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', fontSize: 13, color: '#dc2626' }}>
-                    ⚠️ {error}
-                  </div>
-                )}
-
-                {/* Info box */}
-                <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: '10px 14px', fontSize: 12, color: '#0369a1' }}>
-                  <strong>{isAr ? 'ملاحظة:' : 'Note:'}</strong>{' '}
-                  {isAr
-                    ? 'هذا الإعداد يُنفَّذ مرة واحدة ويُنشئ ملف حسابك في قاعدة البيانات. بعد الإنشاء ستُحوَّل لتشغيل البيانات التجريبية.'
-                    : 'This setup runs once and creates your user profile in the database. After creation you will be redirected to the seed data page.'}
-                </div>
-
-                {/* Submit */}
-                <button
-                  onClick={handleSubmit}
-                  disabled={saving}
-                  style={{
-                    padding: '13px 24px', borderRadius: 10, fontSize: 14, fontWeight: 700,
-                    background: saving ? '#94a3b8' : '#0f1f3d', color: '#fff',
-                    border: 'none', cursor: saving ? 'not-allowed' : 'pointer',
-                    transition: 'background .15s',
-                    marginTop: 4,
-                  }}
-                >
-                  {saving
-                    ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...')
-                    : (isAr ? '✅ إنشاء الحساب والمتابعة' : '✅ Create Profile & Continue')}
-                </button>
-              </div>
-            </>
-          )}
-        </div>
+              </>
+            )}
+          </Card>
+        </Rise>
 
         {/* Footer note */}
-        <p style={{ textAlign: 'center', marginTop: 20, fontSize: 12, color: '#94a3b8' }}>
-          {isAr
-            ? 'بعد الإنشاء ستتمكن من إدارة المستخدمين من صفحة الإدارة'
-            : 'After setup you can manage other users from the Admin panel'}
-        </p>
-      </div>
+        <Rise>
+          <p className="text-center mt-5 text-[12px] text-ink-3">
+            {isAr
+              ? 'بعد الإنشاء يمكنك إدارة المستخدمين الآخرين من صفحة الإدارة'
+              : 'After setup you can manage other users from the Admin panel'}
+          </p>
+        </Rise>
+      </Stagger>
     </div>
   );
 }
 
 function FullPageLoader() {
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f4f6fb' }}>
-      <div style={{ textAlign: 'center', color: '#94a3b8', fontSize: 14 }}>جار التحميل...</div>
-    </div>
-  );
+  return <BootScreen />;
 }
-
-const labelStyle: React.CSSProperties = {
-  display: 'block', fontSize: 13, fontWeight: 600,
-  color: '#374151', marginBottom: 6,
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '10px 14px', fontSize: 14,
-  border: '1px solid #e2e8f4', borderRadius: 8,
-  color: '#0f1f3d', background: '#fff',
-  outline: 'none', boxSizing: 'border-box',
-  fontFamily: 'inherit',
-  transition: 'border-color .15s',
-};

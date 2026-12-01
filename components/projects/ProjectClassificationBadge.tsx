@@ -1,22 +1,21 @@
 'use client';
 
 /**
- * ProjectClassificationBadge — Sprint 1F
+ * ProjectClassificationBadge — UI v2.
  *
- * Lightweight inline badge showing project classification.
- * - Non-invasive: renders as a small pill alongside existing badges
- * - Backward-compatible: old projects without classification field still render
+ * Inline chip showing the project classification.
+ * - Backward-compatible: old projects without a classification field still render
  * - No Firestore reads, no mutations — pure display component
  * - Bilingual AR/EN
- *
- * Sprint 1F: type ProjectClassification now imported from @/lib/types (canonical source)
  */
 
+import { Settings2, FolderOpen, Wrench } from 'lucide-react';
 import type { Project, ProjectClassification } from '@/lib/types';
 import {
   getProjectClassification,
   getProjectClassificationMeta,
 } from '@/lib/utils/projectClassification';
+import { Chip, type Tone } from '@/components/nq';
 
 interface Props {
   project: Project;
@@ -24,32 +23,24 @@ interface Props {
   size?:   'xs' | 'sm';
 }
 
+const LOOK: Record<ProjectClassification, { tone: Tone; Icon: typeof Settings2 }> = {
+  client_engagement:   { tone: 'warn', Icon: Settings2 },
+  portfolio_project:   { tone: 'info', Icon: FolderOpen },
+  internal_initiative: { tone: 'ok',   Icon: Wrench },
+};
+
 export default function ProjectClassificationBadge({ project, lang, size = 'sm' }: Props) {
   const classification: ProjectClassification = getProjectClassification(project);
-  const meta     = getProjectClassificationMeta(classification);
-  const label    = lang === 'ar' ? meta.ar : meta.en;
-  const fontSize = size === 'xs' ? 10 : 11;
+  const meta  = getProjectClassificationMeta(classification);
+  const label = lang === 'ar' ? meta.ar : meta.en;
+  const look  = LOOK[classification] ?? LOOK.portfolio_project;
+  const Icon  = look.Icon;
 
   return (
-    <span
-      title={lang === 'ar' ? `تصنيف المشروع: ${meta.en}` : `Project classification: ${meta.en}`}
-      style={{
-        display:    'inline-flex',
-        alignItems: 'center',
-        gap:         3,
-        padding:     size === 'xs' ? '1px 6px' : '2px 8px',
-        borderRadius: 20,
-        fontSize,
-        fontWeight: 600,
-        background: meta.bg,
-        color:      meta.color,
-        border:     `1px solid ${meta.color}30`,
-        whiteSpace: 'nowrap',
-        userSelect: 'none',
-      }}
-    >
-      <span style={{ fontSize: size === 'xs' ? 9 : 11 }}>{meta.icon}</span>
-      {label}
+    <span title={lang === 'ar' ? `تصنيف المشروع: ${meta.ar}` : `Project classification: ${meta.en}`} className="inline-flex select-none">
+      <Chip tone={look.tone} size={size} icon={<Icon className={size === 'xs' ? 'size-3' : 'size-3.5'} />}>
+        {label}
+      </Chip>
     </span>
   );
 }

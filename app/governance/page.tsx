@@ -1,7 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { AppShell } from '@/components/layout/AppShell';
+/**
+ * Governance — UI v2. Refs 5 (activity heat grid + stacked gate checklist),
+ * 7 (tables), 4/16 (pill tabs per section). See docs/ui-v2/references.md.
+ */
+
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Plus, ShieldCheck, Gavel, FileSearch, ClipboardCheck, Users, Grid3x3, Library, Link2, ExternalLink,
+  CircleCheckBig, Hourglass, Percent, Milestone, ChevronLeft, ChevronRight,
+} from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
@@ -50,91 +59,156 @@ import type {
   StandardFramework,
   StandardAlignment,
 } from '@/lib/types';
+import {
+  PageHeader, Card, CardHead, Button, Chip, Stagger, Rise, KpiCard, PillTabs, DataTable, StatusChip, HeatGrid,
+  StackCard, Checklist, StackedBar, Legend, MiniStat, EmptyState, ErrorState, Skeleton, CountUp, Modal,
+  Field, FormGrid, Input, Select, Textarea, Toggle, Alert, C, tx, toDate, fmtNum, cn,
+  type Column, type Lang, type StatusMeta, type Tone,
+} from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'بوابات الحوكمة', en: 'Governance Gates' };
 
-// ---- Gate decision config ----
+const m = (ar: string, en: string, tone: Tone): StatusMeta => ({ ar, en, tone });
 
-const DECISION_CFG: Record<GateDecision, { ar: string; color: string; bg: string; icon: string }> = {
-  approved: { ar: 'معتمد',  color: '#059669', bg: '#d1fae5', icon: 'V' },
-  pending:  { ar: 'معلق',   color: '#d97706', bg: '#fef3c7', icon: '...' },
-  rejected: { ar: 'مرفوض', color: '#dc2626', bg: '#fee2e2', icon: 'X' },
-  deferred: { ar: 'مؤجل',  color: '#6b7280', bg: '#f3f4f6', icon: '->' },
+// ---- Gate decision ----
+
+const GATE_DECISION: Record<GateDecision, StatusMeta> = {
+  approved: m('معتمد', 'Approved', 'ok'),
+  pending:  m('معلق', 'Pending', 'warn'),
+  rejected: m('مرفوض', 'Rejected', 'bad'),
+  deferred: m('مؤجل', 'Deferred', 'neutral'),
 };
 
-// ---- Decision right configs ----
-
-const SCOPE_CFG: Record<GovernanceDecisionRight['scope'], { ar: string; en: string; color: string; bg: string }> = {
-  demand:    { ar: 'طلب',     en: 'Demand',    color: '#1d4ed8', bg: '#dbeafe' },
-  project:   { ar: 'مشروع',  en: 'Project',   color: '#0f766e', bg: '#ccfbf1' },
-  program:   { ar: 'برنامج', en: 'Program',   color: '#7c3aed', bg: '#ede9fe' },
-  portfolio: { ar: 'محفظة',  en: 'Portfolio', color: '#c2410c', bg: '#ffedd5' },
+const TONE_TILE: Record<Tone, string> = {
+  neutral: 'bg-surface-3 text-ink-2', brand: 'bg-brand-soft text-brand', ok: 'bg-ok/12 text-ok', warn: 'bg-warn/14 text-warn',
+  bad: 'bg-bad/12 text-bad', info: 'bg-info/12 text-info', violet: 'bg-violet/12 text-violet', accent: 'bg-accent text-accent-ink', dark: 'bg-night text-white',
 };
 
-const DTYPE_CFG: Record<GovernanceDecisionRight['decisionType'], { ar: string; en: string; color: string }> = {
-  recommend: { ar: 'توصية',  en: 'Recommend', color: '#2563eb' },
-  approve:   { ar: 'اعتماد', en: 'Approve',   color: '#059669' },
-  reject:    { ar: 'رفض',    en: 'Reject',    color: '#dc2626' },
-  defer:     { ar: 'تاجيل',  en: 'Defer',     color: '#6b7280' },
-  escalate:  { ar: 'تصعيد',  en: 'Escalate',  color: '#d97706' },
-  close:     { ar: 'اغلاق',  en: 'Close',     color: '#374151' },
+// ---- Decision rights ----
+
+const SCOPE_MAP: Record<GovernanceDecisionRight['scope'], StatusMeta> = {
+  demand:    m('طلب', 'Demand', 'info'),
+  project:   m('مشروع', 'Project', 'brand'),
+  program:   m('برنامج', 'Program', 'violet'),
+  portfolio: m('محفظة', 'Portfolio', 'warn'),
 };
 
-const AUTH_CFG: Record<NonNullable<GovernanceDecisionRight['authorityLevel']>, { ar: string; en: string; color: string; bg: string }> = {
-  advisory:       { ar: 'استشاري',     en: 'Advisory',       color: '#6b7280', bg: '#f3f4f6' },
-  recommender:    { ar: 'موصي',        en: 'Recommender',    color: '#2563eb', bg: '#dbeafe' },
-  approver:       { ar: 'معتمد',       en: 'Approver',       color: '#059669', bg: '#d1fae5' },
-  final_approver: { ar: 'معتمد نهائي', en: 'Final Approver', color: '#7c3aed', bg: '#ede9fe' },
+const DTYPE_MAP: Record<GovernanceDecisionRight['decisionType'], StatusMeta> = {
+  recommend: m('توصية', 'Recommend', 'info'),
+  approve:   m('اعتماد', 'Approve', 'ok'),
+  reject:    m('رفض', 'Reject', 'bad'),
+  defer:     m('تأجيل', 'Defer', 'neutral'),
+  escalate:  m('تصعيد', 'Escalate', 'warn'),
+  close:     m('إغلاق', 'Close', 'dark'),
+};
+
+const AUTH_MAP: Record<NonNullable<GovernanceDecisionRight['authorityLevel']>, StatusMeta> = {
+  advisory:       m('استشاري', 'Advisory', 'neutral'),
+  recommender:    m('موصٍ', 'Recommender', 'info'),
+  approver:       m('معتمِد', 'Approver', 'ok'),
+  final_approver: m('معتمِد نهائي', 'Final approver', 'violet'),
 };
 
 const SCOPE_OPTIONS: GovernanceDecisionRight['scope'][] = ['demand', 'project', 'program', 'portfolio'];
 const DTYPE_OPTIONS: GovernanceDecisionRight['decisionType'][] = ['recommend', 'approve', 'reject', 'defer', 'escalate', 'close'];
 const AUTH_OPTIONS: NonNullable<GovernanceDecisionRight['authorityLevel']>[] = ['advisory', 'recommender', 'approver', 'final_approver'];
 
-// ---- RACI config (Sprint 2G) ----
+// ---- RACI ----
 
-const RACI_CFG: Record<RaciAssignment['raci'], { ar: string; en: string; color: string; bg: string; letter: string }> = {
-  responsible: { ar: 'المسؤول',      en: 'Responsible', color: '#0f766e', bg: '#ccfbf1', letter: 'R' },
-  accountable: { ar: 'المحاسب',      en: 'Accountable', color: '#7c3aed', bg: '#ede9fe', letter: 'A' },
-  consulted:   { ar: 'يستشار',       en: 'Consulted',   color: '#2563eb', bg: '#dbeafe', letter: 'C' },
-  informed:    { ar: 'يبلغ',         en: 'Informed',    color: '#6b7280', bg: '#f3f4f6', letter: 'I' },
+const RACI_MAP: Record<RaciAssignment['raci'], StatusMeta & { letter: string }> = {
+  responsible: { ...m('المسؤول عن التنفيذ', 'Responsible', 'brand'), letter: 'R' },
+  accountable: { ...m('المساءَل', 'Accountable', 'violet'), letter: 'A' },
+  consulted:   { ...m('المستشار', 'Consulted', 'info'), letter: 'C' },
+  informed:    { ...m('المُبلَّغ', 'Informed', 'neutral'), letter: 'I' },
 };
 
 const ROLE_SCOPE_OPTIONS: AccountabilityRole['scope'][] = [
   'organization', 'demand', 'project', 'program', 'portfolio', 'governance', 'benefits',
 ];
 
+const ROLE_SCOPE_LABEL: Record<string, { ar: string; en: string }> = {
+  organization: { ar: 'المنظمة', en: 'Organization' },
+  demand:       { ar: 'الطلبات', en: 'Demand' },
+  project:      { ar: 'المشاريع', en: 'Project' },
+  program:      { ar: 'البرامج', en: 'Program' },
+  portfolio:    { ar: 'المحفظة', en: 'Portfolio' },
+  governance:   { ar: 'الحوكمة', en: 'Governance' },
+  benefits:     { ar: 'المنافع', en: 'Benefits' },
+};
+
 const RACI_TARGET_TYPES: RaciAssignment['targetType'][] = [
   'request', 'project', 'program', 'portfolio', 'benefit', 'decision', 'governance', 'closure',
 ];
 
-// ---- Evidence / Conformance configs ----
-
-const EV_COLORS: Record<string, string> = {
-  document: '#2563eb', link: '#7c3aed', note: '#6b7280',
-  approval: '#059669', meeting_minutes: '#d97706',
-  report: '#0f766e', screenshot: '#dc2626', other: '#94a3b8',
+const TARGET_LABEL: Record<string, { ar: string; en: string }> = {
+  request:    { ar: 'طلب', en: 'Request' },
+  project:    { ar: 'مشروع', en: 'Project' },
+  program:    { ar: 'برنامج', en: 'Program' },
+  portfolio:  { ar: 'محفظة', en: 'Portfolio' },
+  benefit:    { ar: 'منفعة', en: 'Benefit' },
+  decision:   { ar: 'قرار', en: 'Decision' },
+  governance: { ar: 'الحوكمة', en: 'Governance' },
+  closure:    { ar: 'إغلاق', en: 'Closure' },
 };
 
-const CF_STATUS: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-  not_assessed:         { ar: 'لم يقيم',      en: 'Not Assessed',         color: '#6b7280', bg: '#f3f4f6' },
-  conformant:           { ar: 'مطابق',         en: 'Conformant',           color: '#059669', bg: '#d1fae5' },
-  partially_conformant: { ar: 'مطابق جزئيا',  en: 'Partially Conformant', color: '#d97706', bg: '#fef3c7' },
-  non_conformant:       { ar: 'غير مطابق',     en: 'Non-Conformant',       color: '#dc2626', bg: '#fee2e2' },
-  not_applicable:       { ar: 'لا ينطبق',      en: 'Not Applicable',       color: '#94a3b8', bg: '#f1f5f9' },
+// ---- Evidence / conformance / alignment ----
+
+const EV_TYPE: Record<string, StatusMeta> = {
+  document:        m('وثيقة', 'Document', 'info'),
+  link:            m('رابط', 'Link', 'violet'),
+  note:            m('ملاحظة', 'Note', 'neutral'),
+  approval:        m('اعتماد', 'Approval', 'ok'),
+  meeting_minutes: m('محضر اجتماع', 'Meeting minutes', 'warn'),
+  report:          m('تقرير', 'Report', 'brand'),
+  screenshot:      m('لقطة شاشة', 'Screenshot', 'bad'),
+  other:           m('أخرى', 'Other', 'neutral'),
+};
+const EV_TYPE_FORM = ['document', 'link', 'note', 'approval', 'meeting_minutes', 'report', 'other'];
+
+const EV_STATUS: Record<string, StatusMeta> = {
+  draft:     m('مسودة', 'Draft', 'neutral'),
+  submitted: m('مُرسَل', 'Submitted', 'info'),
+  accepted:  m('مقبول', 'Accepted', 'ok'),
+  rejected:  m('مرفوض', 'Rejected', 'bad'),
+  archived:  m('مؤرشف', 'Archived', 'neutral'),
+};
+const EV_STATUS_FORM = ['draft', 'submitted', 'accepted', 'rejected'];
+
+const CF_STATUS: Record<string, StatusMeta> = {
+  not_assessed:         m('لم يُقيَّم', 'Not assessed', 'neutral'),
+  conformant:           m('مطابق', 'Conformant', 'ok'),
+  partially_conformant: m('مطابق جزئيًا', 'Partially conformant', 'warn'),
+  non_conformant:       m('غير مطابق', 'Non-conformant', 'bad'),
+  not_applicable:       m('لا ينطبق', 'Not applicable', 'neutral'),
 };
 
-const CF_AREAS: Record<string, [string, string]> = {
-  strategy_alignment: ['توافق الاستراتيجية', 'Strategy Alignment'],
-  business_case:      ['جدوى الاعمال',        'Business Case'],
-  approval:           ['الاعتماد',             'Approval'],
-  governance:         ['الحوكمة',              'Governance'],
-  benefits:           ['الفوائد',              'Benefits'],
-  closure:            ['الاغلاق',              'Closure'],
-  risk:               ['المخاطر',              'Risk'],
-  stakeholder:        ['اصحاب المصلحة',        'Stakeholder'],
-  other:              ['اخرى',                 'Other'],
+const CF_AREAS: Record<string, { ar: string; en: string }> = {
+  strategy_alignment: { ar: 'التوافق الاستراتيجي', en: 'Strategy alignment' },
+  business_case:      { ar: 'دراسة الجدوى', en: 'Business case' },
+  approval:           { ar: 'الاعتماد', en: 'Approval' },
+  governance:         { ar: 'الحوكمة', en: 'Governance' },
+  benefits:           { ar: 'المنافع', en: 'Benefits' },
+  closure:            { ar: 'الإغلاق', en: 'Closure' },
+  risk:               { ar: 'المخاطر', en: 'Risk' },
+  stakeholder:        { ar: 'أصحاب المصلحة', en: 'Stakeholders' },
+  other:              { ar: 'أخرى', en: 'Other' },
 };
+
+const AL_STATUS: Record<string, StatusMeta> = {
+  not_assessed:      m('لم يُقيَّم', 'Not assessed', 'neutral'),
+  aligned:           m('متوافق', 'Aligned', 'ok'),
+  partially_aligned: m('متوافق جزئيًا', 'Partially aligned', 'warn'),
+  not_aligned:       m('غير متوافق', 'Not aligned', 'bad'),
+  not_applicable:    m('لا ينطبق', 'Not applicable', 'neutral'),
+};
+
+const FW_STATUS: Record<string, StatusMeta> = {
+  draft:    m('مسودة', 'Draft', 'neutral'),
+  active:   m('نشط', 'Active', 'ok'),
+  archived: m('مؤرشف', 'Archived', 'neutral'),
+};
+
+const TONE_COLOR: Partial<Record<Tone, string>> = { ok: C.ok, warn: C.warn, bad: C.bad, info: C.info, violet: C.violet, brand: C.brand };
 
 // ---- Blank forms ----
 
@@ -163,13 +237,13 @@ const BLANK_RACI: CreateRaciInput = {
   raci: 'responsible', activity: '', roleName: '', userName: '', notes: '',
 };
 
-// ---- Gate state type ----
-
 type GatesState =
   | { status: 'loading' }
   | { status: 'empty' }
   | { status: 'error'; message: string }
   | { status: 'data'; gates: GovernanceGate[] };
+
+type Section = 'overview' | 'rights' | 'evidence' | 'accountability' | 'standards';
 
 // ===========================================================================
 // Page component
@@ -177,8 +251,10 @@ type GatesState =
 
 export default function GovernancePage() {
   const { user, profile, locale } = useAuth();
-  const isAr = locale === 'ar';
-  const dir  = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+
+  const [tab, setTab] = useState<Section>('overview');
 
   // Section 1: Gates
   const [gatesState, setGatesState] = useState<GatesState>({ status: 'loading' });
@@ -232,14 +308,14 @@ export default function GovernancePage() {
   const [quickFwSaving, setQuickFwSaving] = useState(false);
   const [quickFwError,  setQuickFwError]  = useState('');
 
-  // Drafts for every governance form on this page
+  // Drafts for every governance form on this page (a found draft also opens its tab)
   const rightDraft = useFormDraft({ formKey: 'gov:right:new', value: rightForm, onRestore: setRightForm, open: showRightForm, onFound: () => setShowRightForm(true) });
-  const evDraft    = useFormDraft({ formKey: 'gov:evidence:new', value: evForm, onRestore: setEvForm, open: showEvForm, onFound: () => setShowEvForm(true) });
-  const cfDraft    = useFormDraft({ formKey: 'gov:conformance:new', value: cfForm, onRestore: setCfForm, open: showCfForm, onFound: () => setShowCfForm(true) });
-  const roleDraft  = useFormDraft({ formKey: 'gov:role:new', value: roleForm, onRestore: setRoleForm, open: showRoleForm, onFound: () => setShowRoleForm(true) });
-  const raciDraft  = useFormDraft({ formKey: 'gov:raci:new', value: raciForm, onRestore: setRaciForm, open: showRaciForm, onFound: () => setShowRaciForm(true) });
-  const fwDraft    = useFormDraft({ formKey: 'gov:framework:new', value: fwForm, onRestore: setFwForm, open: showFwForm, onFound: () => setShowFwForm(true) });
-  const alDraft    = useFormDraft({ formKey: 'gov:alignment:new', value: alForm, onRestore: setAlForm, open: showAlForm, onFound: () => setShowAlForm(true) });
+  const evDraft    = useFormDraft({ formKey: 'gov:evidence:new', value: evForm, onRestore: setEvForm, open: showEvForm, onFound: () => { setShowEvForm(true); setTab('evidence'); } });
+  const cfDraft    = useFormDraft({ formKey: 'gov:conformance:new', value: cfForm, onRestore: setCfForm, open: showCfForm, onFound: () => { setShowCfForm(true); setTab('evidence'); } });
+  const roleDraft  = useFormDraft({ formKey: 'gov:role:new', value: roleForm, onRestore: setRoleForm, open: showRoleForm, onFound: () => { setShowRoleForm(true); setTab('accountability'); } });
+  const raciDraft  = useFormDraft({ formKey: 'gov:raci:new', value: raciForm, onRestore: setRaciForm, open: showRaciForm, onFound: () => { setShowRaciForm(true); setTab('accountability'); } });
+  const fwDraft    = useFormDraft({ formKey: 'gov:framework:new', value: fwForm, onRestore: setFwForm, open: showFwForm, onFound: () => { setShowFwForm(true); setTab('standards'); } });
+  const alDraft    = useFormDraft({ formKey: 'gov:alignment:new', value: alForm, onRestore: setAlForm, open: showAlForm, onFound: () => { setShowAlForm(true); setTab('standards'); } });
 
   // Sprint 2H: Control Tower aggregate
   const [benefitsCount, setBenefitsCount] = useState(0);
@@ -344,7 +420,7 @@ export default function GovernancePage() {
       void rightDraft.clear();
       setShowRightForm(false);
       setRightForm(BLANK_RIGHT);
-    } catch { setRightFormErr(isAr ? 'فشل الحفظ' : 'Save failed'); }
+    } catch { setRightFormErr(isAr ? 'تعذّر الحفظ' : 'Save failed'); }
     finally { setSavingRight(false); }
   }
 
@@ -432,10 +508,6 @@ export default function GovernancePage() {
     } finally { setSavingRaci(false); }
   }
 
-  // ===========================================================================
-  // Render
-  // ===========================================================================
-
   // Sprint 2L: Create standard framework handler
   async function handleCreateFramework() {
     if (!profile?.orgId || !user?.uid || !fwForm.code.trim() || !fwForm.name.trim()) return;
@@ -462,934 +534,785 @@ export default function GovernancePage() {
     } finally { setSavingAl(false); }
   }
 
+  // ---- Derived view data ----
+  const gates = gatesState.status === 'data' ? gatesState.gates : [];
+
+  const months = useMemo(() => Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - i));
+    return d.toLocaleDateString(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', { month: 'short' });
+  }), [isAr]);
+
+  /** Governance log activity: records created per month for each register (ref 5 heat grid) */
+  const activity = useMemo(() => {
+    const now = new Date();
+    const starts = Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - (5 - i), 1));
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const per = (dates: unknown[]) => starts.map((s, i) => {
+      const e = starts[i + 1] ?? end;
+      return dates.filter(v => { const d = toDate(v); return d && d >= s && d < e; }).length;
+    });
+    return [
+      { label: isAr ? 'البوابات' : 'Gates', values: per(gates.map(g => g.decisionDate ?? g.reviewDate ?? g.createdAt)) },
+      { label: isAr ? 'صلاحيات القرار' : 'Decision rights', values: per(rights.map(r => r.createdAt)) },
+      { label: isAr ? 'الأدلة' : 'Evidence', values: per(evidence.map(e => e.createdAt)) },
+      { label: isAr ? 'المطابقة' : 'Conformance', values: per(conformance.map(c => c.createdAt)) },
+      { label: isAr ? 'الأدوار' : 'Roles', values: per(roles.map(r => r.createdAt)) },
+      { label: 'RACI', values: per(raciItems.map(r => r.createdAt)) },
+      { label: isAr ? 'الأطر' : 'Frameworks', values: per(frameworks.map(f => f.createdAt)) },
+      { label: isAr ? 'التوافق' : 'Alignments', values: per(alignments.map(a => a.createdAt)) },
+    ].filter(r => r.values.some(Boolean));
+  }, [gates, rights, evidence, conformance, roles, raciItems, frameworks, alignments, isAr]);
+
+  const towerItems = [
+    { label: isAr ? 'صلاحيات القرار' : 'Decision rights', value: rightsLoading ? null : rights.length },
+    { label: isAr ? 'الأدلة' : 'Evidence', value: evidenceLoading ? null : evidence.length },
+    { label: isAr ? 'المطابقة' : 'Conformance', value: evidenceLoading ? null : conformance.length },
+    { label: isAr ? 'المنافع' : 'Benefits', value: benefitsCount },
+    { label: isAr ? 'سجلات الإغلاق' : 'Closure records', value: closureCount },
+    { label: 'RACI', value: acctLoading ? null : raciItems.length },
+    { label: isAr ? 'الأدوار' : 'Roles', value: acctLoading ? null : roles.length },
+  ];
+
+  const tabs = [
+    { key: 'overview' as const, label: isAr ? 'نظرة عامة' : 'Overview', icon: <ShieldCheck className="size-4" />, count: gates.length || undefined },
+    { key: 'rights' as const, label: isAr ? 'صلاحيات القرار' : 'Decision rights', icon: <Gavel className="size-4" />, count: rights.length || undefined },
+    { key: 'evidence' as const, label: isAr ? 'الأدلة والمطابقة' : 'Evidence & conformance', icon: <FileSearch className="size-4" />, count: (evidence.length + conformance.length) || undefined },
+    { key: 'accountability' as const, label: isAr ? 'المساءلة و RACI' : 'Accountability & RACI', icon: <Users className="size-4" />, count: (roles.length + raciItems.length) || undefined },
+    { key: 'standards' as const, label: isAr ? 'المعايير' : 'Standards', icon: <Library className="size-4" />, count: (frameworks.length + alignments.length) || undefined },
+  ];
+
+  const openRightForm = () => { setShowRightForm(true); setRightForm(BLANK_RIGHT); setRightFormErr(''); };
+
   return (
     <AppShell pageTitle={PAGE_TITLE}>
-      <div dir={dir} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <PageHeader
+        title={isAr ? 'الحوكمة' : 'Governance'}
+        subtitle={isAr
+          ? 'بوابات المراحل وصلاحيات القرار والأدلة والمساءلة والتوافق مع المعايير في مكان واحد.'
+          : 'Stage gates, decision rights, evidence, accountability and standards alignment in one place.'}
+        actions={<Button icon={<Plus className="size-4" />} onClick={openRightForm}>{isAr ? 'إضافة صلاحية' : 'Add right'}</Button>}
+      />
 
-        {/* ----------------------------------------------------------------
-            SPRINT 2K: GOVERNANCE READINESS OVERVIEW (static)
-        ---------------------------------------------------------------- */}
-
-        <div style={{
-          padding: '12px 16px',
-          background: 'var(--color-bg-card)',
-          border: '1px solid #c7d2fe',
-          borderRadius: 10,
-          borderInlineStart: '4px solid #6366f1',
-          marginBottom: 4,
-        }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#4338ca', marginBottom: 6 }}>
-            {isAr ? 'جاهزية الحوكمة' : 'Governance Readiness'}
-          </div>
-          <p style={{ margin: 0, fontSize: 12, color: '#64748b', lineHeight: 1.6 }}>
-            {isAr
-              ? 'تقييم مدى توافر بيانات الحوكمة اللازمة للطلبات والمشاريع — يُعرض كمؤشر اختياري بدون تأثير على سير العمل. الهدف هو تشجيع اكتمال البيانات لا إلزامها.'
-              : 'An advisory readiness score is computed for each request and project based on available governance data. It encourages data completeness without blocking any workflow transitions.'}
-          </p>
-          <div style={{ marginTop: 6, display: 'flex', gap: 12, fontSize: 11, flexWrap: 'wrap' }}>
-            {[['0-49', '#dc2626', '#fee2e2', isAr ? 'يحتاج اهتمام' : 'Needs Attention'],
-              ['50-79', '#d97706', '#fef3c7', isAr ? 'مستعد جزئياً' : 'Partially Ready'],
-              ['80-100', '#059669', '#d1fae5', isAr ? 'مستعد' : 'Ready'],
-            ].map(([range, color, bg, label]) => (
-              <span key={range as string} style={{ padding: '2px 8px', borderRadius: 20, background: bg as string, color: color as string, fontWeight: 600 }}>
-                {label} ({range})
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* ----------------------------------------------------------------
-            SPRINT 2H: PMO GOVERNANCE CONTROL TOWER SUMMARY
-        ---------------------------------------------------------------- */}
-
-        <div style={{
-          padding: '12px 16px',
-          background: 'var(--color-navy, #0f1f3d)',
-          borderRadius: 12,
-          marginBottom: 4,
-        }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#c9983a', marginBottom: 10 }}>
-            {isAr ? 'برج تحكم PMO' : 'PMO Control Tower'}
-          </div>
-          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            {[
-              { label: isAr ? 'صلاحيات القرار' : 'Decision Rights', value: rightsLoading ? '-' : rights.length, accent: '#93c5fd' },
-              { label: isAr ? 'الادلة' : 'Evidence',             value: evidenceLoading ? '-' : evidence.length,    accent: '#86efac' },
-              { label: isAr ? 'الامتثال' : 'Conformance',        value: evidenceLoading ? '-' : conformance.length,  accent: '#fde68a' },
-              { label: isAr ? 'الفوائد' : 'Benefits',            value: benefitsCount,                               accent: '#6ee7b7' },
-              { label: isAr ? 'سجلات الاغلاق' : 'Closure Records', value: closureCount, accent: '#fca5a5' },
-              { label: 'RACI',                                     value: acctLoading   ? '-' : raciItems.length,     accent: '#c4b5fd' },
-              { label: isAr ? 'الادوار' : 'Roles',               value: acctLoading   ? '-' : roles.length,          accent: '#fca5a5' },
-            ].map(item => (
-              <div key={item.label} style={{ textAlign: 'center', minWidth: 60 }}>
-                <div style={{ fontSize: 22, fontWeight: 800, color: item.accent, lineHeight: 1 }}>
-                  {item.value}
+      {/* PMO control tower (Sprint 2H) */}
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-5">
+        <Rise className="xl:col-span-8">
+          <Card tone="night" className="h-full">
+            <CardHead title={isAr ? 'برج التحكم في مكتب إدارة المشاريع' : 'PMO control tower'} subtitle={isAr ? 'حجم سجلات الحوكمة في المنظمة' : 'Size of the governance registers in the org'} />
+            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+              {towerItems.map(it => (
+                <div key={it.label} className="rounded-inner bg-white/10 px-3 py-3 min-w-0">
+                  <div className="num text-[26px] font-light leading-none">{it.value == null ? '—' : <CountUp value={it.value} />}</div>
+                  <div className="text-[11px] text-white/60 mt-1.5 truncate">{it.label}</div>
                 </div>
-                <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 3 }}>{item.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* ----------------------------------------------------------------
-            SECTION 1: GOVERNANCE GATES
-        ---------------------------------------------------------------- */}
-
-        {gatesState.status === 'loading' && (
-          <div style={{ height: 120, background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8', fontSize: 13 }}>
-            {isAr ? 'جار التحميل...' : 'Loading...'}
-          </div>
-        )}
-
-        {gatesState.status === 'empty' && (
-          <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--color-text-muted)', background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 14 }}>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>
-              {isAr ? 'لا توجد بوابات حوكمة مسجلة' : 'No governance gates recorded'}
+              ))}
             </div>
-          </div>
-        )}
+          </Card>
+        </Rise>
+        <Rise className="xl:col-span-4">
+          <Card className="h-full">
+            <CardHead title={isAr ? 'جاهزية الحوكمة' : 'Governance readiness'} icon={<ShieldCheck className="size-4 text-brand" />} />
+            <p className="text-[12.5px] text-ink-3 leading-relaxed">
+              {isAr
+                ? 'يُحتسب مؤشر استرشادي لجاهزية كل طلب ومشروع بناءً على بيانات الحوكمة المتوافرة، ولا يؤثر في سير العمل. الغاية تشجيع اكتمال البيانات لا فرضه.'
+                : 'An advisory readiness score is computed for each request and project based on available governance data. It encourages data completeness without blocking any workflow transitions.'}
+            </p>
+            <div className="flex flex-wrap gap-2 mt-4">
+              <Chip tone="bad" dot>{isAr ? 'يحتاج إلى اهتمام' : 'Needs attention'} <span className="num">(0-49)</span></Chip>
+              <Chip tone="warn" dot>{isAr ? 'جاهز جزئيًا' : 'Partially ready'} <span className="num">(50-79)</span></Chip>
+              <Chip tone="ok" dot>{isAr ? 'جاهز' : 'Ready'} <span className="num">(80-100)</span></Chip>
+            </div>
+          </Card>
+        </Rise>
+      </Stagger>
 
-        {gatesState.status === 'error' && (
-          <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: 12, padding: '16px 20px', color: '#991b1b' }}>
-            <strong>Error: </strong>{gatesState.message}
-          </div>
-        )}
+      <div className="mb-4">
+        <PillTabs<Section> value={tab} onChange={setTab} items={tabs} />
+      </div>
 
-        {gatesState.status === 'data' && (() => {
-          const { gates } = gatesState;
-          const approved = gates.filter(g => g.decision === 'approved').length;
-          const pending  = gates.filter(g => g.decision === 'pending').length;
-          const rate     = Math.round((approved / gates.length) * 100);
-          return (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12 }}>
-                {[
-                  { l: isAr ? 'اجمالي البوابات' : 'Total Gates',   v: gates.length, c: '#2d5aff' },
-                  { l: isAr ? 'معتمدة'           : 'Approved',      v: approved,     c: '#059669' },
-                  { l: isAr ? 'معلقة'            : 'Pending',       v: pending,      c: '#d97706' },
-                  { l: isAr ? 'معدل الموافقة'    : 'Approval Rate', v: `${rate}%`,   c: '#10b981' },
-                ].map((s, i) => (
-                  <div key={i} style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: '16px 18px', position: 'relative', overflow: 'hidden' }}>
-                    <div style={{ fontSize: 24, fontWeight: 800, color: s.c }}>{s.v}</div>
-                    <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 4 }}>{s.l}</div>
-                    <div style={{ position: 'absolute', top: 0, right: 0, width: 3, height: '100%', background: s.c, borderRadius: '0 12px 12px 0' }} />
-                  </div>
-                ))}
-              </div>
-              <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 14, padding: 20 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 14 }}>
-                  {isAr ? 'خط سير البوابات' : 'Gate Pipeline'}
-                </div>
-                <div style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 6 }}>
-                  {gates.map((g, i) => {
-                    const cfg = DECISION_CFG[g.decision];
-                    return (
-                      <React.Fragment key={g.id}>
-                        <div style={{ flexShrink: 0, textAlign: 'center', padding: '8px 10px', background: cfg.bg, border: `1.5px solid ${cfg.color}40`, borderRadius: 8, minWidth: 66 }}>
-                          <div style={{ fontSize: 13, fontWeight: 800, color: cfg.color }}>{g.ref}</div>
-                          <div style={{ fontSize: 9, color: cfg.color, marginTop: 2 }}>{cfg.ar}</div>
-                        </div>
-                        {i < gates.length - 1 && (
-                          <div style={{ display: 'flex', alignItems: 'center', color: 'var(--color-border)', fontSize: 12, flexShrink: 0 }}>{'>'}</div>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {gates.map(g => {
-                  const cfg = DECISION_CFG[g.decision];
-                  return (
-                    <div key={g.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                      <div style={{ width: 32, height: 32, borderRadius: '50%', background: cfg.bg, border: `2px solid ${cfg.color}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: cfg.color, flexShrink: 0 }}>
-                        {cfg.icon}
+      {/* ── OVERVIEW: gates ───────────────────────────────────────────── */}
+      {tab === 'overview' && (
+        <>
+          {gatesState.status === 'loading' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32 rounded-card" />)}</div>
+              <Skeleton className="h-64 rounded-card" />
+            </div>
+          )}
+
+          {gatesState.status === 'empty' && (
+            <Card>
+              <EmptyState lang={lang} icon={<Milestone className="size-6" />}
+                title={isAr ? 'لا توجد بوابات حوكمة مسجلة' : 'No governance gates recorded'}
+                body={isAr ? 'تظهر بوابات المراحل هنا عند تسجيلها على المشاريع.' : 'Stage gates appear here once they are recorded on projects.'} />
+            </Card>
+          )}
+
+          {gatesState.status === 'error' && <ErrorState lang={lang} message={gatesState.message} />}
+
+          {gatesState.status === 'data' && (() => {
+            const approved = gates.filter(g => g.decision === 'approved').length;
+            const pending  = gates.filter(g => g.decision === 'pending').length;
+            const rate     = Math.round((approved / gates.length) * 100);
+            return (
+              <>
+                <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+                  <KpiCard tone="feature" label={isAr ? 'إجمالي البوابات' : 'Total gates'} value={gates.length} icon={<Milestone className="size-4" />} />
+                  <KpiCard label={isAr ? 'معتمدة' : 'Approved'} value={approved} icon={<CircleCheckBig className="size-4" />} />
+                  <KpiCard label={isAr ? 'معلقة' : 'Pending'} value={pending} icon={<Hourglass className="size-4" />} />
+                  <KpiCard tone="accent" label={isAr ? 'معدل الاعتماد' : 'Approval rate'} value={rate} format={n => `${n}%`} icon={<Percent className="size-4" />} />
+                </Stagger>
+
+                <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-4">
+                  {/* Gate readiness (ref 5 stacked checklist) */}
+                  <Rise className="xl:col-span-5">
+                    <StackCard title={isAr ? 'جاهزية البوابات' : 'Gate readiness'} badge={<Chip tone="accent" size="xs"><span className="num">{approved}/{gates.length}</span></Chip>}>
+                      <div className="max-h-[340px] overflow-y-auto -mx-2">
+                        <Checklist dark lang={lang} items={gates.map(g => ({
+                          id: g.id,
+                          title: `${g.ref} · ${tx(g.gateLabel, lang)}`,
+                          done: g.decision === 'approved',
+                          meta: `${GATE_DECISION[g.decision]?.[lang] ?? g.decision}${g.projectId ? ` · ${isAr ? 'المشروع' : 'Project'}: ${g.projectId}` : ''}`,
+                        }))} />
                       </div>
-                      <div style={{ flex: 1, background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: '14px 18px', borderRight: `3px solid ${cfg.color}` }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                              <span style={{ fontFamily: 'monospace', fontSize: 10, fontWeight: 700, color: 'var(--color-text-muted)' }}>{g.ref}</span>
-                              <span style={{ fontSize: 13, fontWeight: 700 }}>{isAr ? g.gateLabel.ar : g.gateLabel.en}</span>
+                    </StackCard>
+                  </Rise>
+
+                  {/* Governance activity map (ref 5 heat grid) */}
+                  <Rise className="xl:col-span-7">
+                    <Card className="h-full">
+                      <CardHead title={isAr ? 'خريطة نشاط الحوكمة' : 'Governance activity map'} subtitle={isAr ? 'السجلات المضافة في كل سجل خلال ستة أشهر' : 'Records added to each register over six months'} icon={<Grid3x3 className="size-4" />} />
+                      {activity.length
+                        ? <HeatGrid rows={activity} cols={months} />
+                        : <EmptyState lang={lang} compact title={isAr ? 'لا نشاط خلال ستة أشهر' : 'No activity in six months'} />}
+                    </Card>
+                  </Rise>
+                </Stagger>
+
+                {/* Gate pipeline */}
+                <Rise className="mb-4">
+                  <Card>
+                    <CardHead title={isAr ? 'مسار البوابات' : 'Gate pipeline'} action={
+                      <Legend items={(Object.keys(GATE_DECISION) as GateDecision[]).map(k => ({ label: GATE_DECISION[k][lang], color: TONE_COLOR[GATE_DECISION[k].tone] ?? C.ink3, value: gates.filter(g => g.decision === k).length }))} />
+                    } />
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {gates.map((g, i) => {
+                        const meta = GATE_DECISION[g.decision];
+                        return (
+                          <React.Fragment key={g.id}>
+                            <div className={cn('shrink-0 rounded-2xl px-3 py-2 text-center min-w-[72px]', TONE_TILE[meta?.tone ?? 'neutral'])}>
+                              <div className="num text-[13px] font-semibold">{g.ref}</div>
+                              <div className="text-[10.5px] mt-0.5 opacity-80">{meta?.[lang] ?? g.decision}</div>
                             </div>
-                            <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 4 }}>
-                              {isAr ? 'المشروع:' : 'Project:'} <strong style={{ color: '#2d5aff' }}>{g.projectId}</strong>
+                            {i < gates.length - 1 && (
+                              <span className="text-ink-3 shrink-0"><ChevronLeft className="size-4 rtl:block ltr:hidden" /><ChevronRight className="size-4 rtl:hidden ltr:block" /></span>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                </Rise>
+
+                {/* Gate details */}
+                <Stagger className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {gates.map(g => (
+                    <Rise key={g.id}>
+                      <Card className="h-full">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="num text-[11px] text-ink-3">{g.ref}</span>
+                              <span className="font-semibold text-[14px] truncate">{tx(g.gateLabel, lang)}</span>
                             </div>
+                            {g.projectId && (
+                              <div className="text-[12px] text-ink-3 mt-1">{isAr ? 'المشروع:' : 'Project:'} <span className="text-brand font-medium num">{g.projectId}</span></div>
+                            )}
                           </div>
-                          <span style={{ background: cfg.bg, color: cfg.color, borderRadius: 99, padding: '2px 10px', fontSize: 10, fontWeight: 700, flexShrink: 0 }}>{cfg.ar}</span>
+                          <StatusChip map={GATE_DECISION} value={g.decision} lang={lang} size="xs" />
                         </div>
                         {g.requiredEvidence && (
-                          <div style={{ marginTop: 10, fontSize: 12, color: 'var(--color-text-secondary)' }}>
-                            <strong>{isAr ? 'الادلة المطلوبة: ' : 'Required evidence: '}</strong>
-                            {isAr ? g.requiredEvidence.ar : g.requiredEvidence.en}
+                          <div className="mt-3 text-[12.5px] text-ink-2">
+                            <span className="font-medium text-ink">{isAr ? 'الأدلة المطلوبة: ' : 'Required evidence: '}</span>
+                            {tx(g.requiredEvidence, lang)}
                           </div>
                         )}
-                        {g.comments && (
-                          <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-muted)', background: 'var(--color-bg)', borderRadius: 7, padding: '6px 10px' }}>{g.comments}</div>
-                        )}
+                        {g.comments && <div className="mt-2.5 text-[12px] text-ink-3 rounded-xl bg-surface-2 px-3 py-2">{g.comments}</div>}
+                      </Card>
+                    </Rise>
+                  ))}
+                </Stagger>
+              </>
+            );
+          })()}
+        </>
+      )}
+
+      {/* ── DECISION RIGHTS (Sprint 2C) ─────────────────────────────────── */}
+      {tab === 'rights' && (
+        <Rise>
+          <Card>
+            <CardHead
+              title={isAr ? 'صلاحيات القرار الحوكمي' : 'Governance decision rights'}
+              subtitle={isAr ? 'تحديد من يملك صلاحية التوصية أو الاعتماد أو الرفض' : 'Define who holds authority to recommend, approve, or reject decisions'}
+              icon={<Gavel className="size-4" />}
+              action={<Button size="sm" icon={<Plus className="size-3.5" />} onClick={openRightForm}>{isAr ? 'إضافة صلاحية' : 'Add right'}</Button>}
+            />
+            {rightsLoading && <Skeleton className="h-40" />}
+            {!rightsLoading && rightsError && <ErrorState lang={lang} message={rightsError} />}
+            {!rightsLoading && !rightsError && rights.length === 0 && (
+              <EmptyState lang={lang} compact icon={<Gavel className="size-6" />} title={isAr ? 'لا توجد صلاحيات محددة بعد' : 'No decision rights defined yet'}
+                action={<Button variant="secondary" icon={<Plus className="size-4" />} onClick={openRightForm}>{isAr ? 'إضافة صلاحية' : 'Add right'}</Button>} />
+            )}
+            {!rightsLoading && !rightsError && rights.length > 0 && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 mb-4">
+                  {SCOPE_OPTIONS.map(scope => {
+                    const count = rights.filter(r => r.scope === scope).length;
+                    if (count === 0) return null;
+                    return <Chip key={scope} tone={SCOPE_MAP[scope].tone}>{SCOPE_MAP[scope][lang]} · <span className="num">{count}</span></Chip>;
+                  })}
+                  <span className="ms-auto text-[12px] text-ink-3 num">
+                    {rights.filter(r => r.isActive !== false).length} {isAr ? 'نشطة' : 'active'} / {rights.length}
+                  </span>
+                </div>
+                <DataTable lang={lang} rows={rights} rowKey={r => r.id} exportName="decision-rights" columns={[
+                  { key: 'scope', header: isAr ? 'النطاق' : 'Scope', sort: r => r.scope, cell: r => <span className={cn(r.isActive === false && 'opacity-60')}><StatusChip map={SCOPE_MAP} value={r.scope} lang={lang} size="xs" /></span> },
+                  { key: 'type', header: isAr ? 'نوع القرار' : 'Decision type', sort: r => r.decisionType, cell: r => <StatusChip map={DTYPE_MAP} value={r.decisionType} lang={lang} size="xs" dot={false} /> },
+                  { key: 'auth', header: isAr ? 'مستوى الصلاحية' : 'Authority', hideBelow: 'md', sort: r => r.authorityLevel ?? '', cell: r => r.authorityLevel ? <StatusChip map={AUTH_MAP} value={r.authorityLevel} lang={lang} size="xs" dot={false} /> : <span className="text-ink-3">—</span> },
+                  {
+                    key: 'holder', header: isAr ? 'الدور / اللجنة' : 'Role / committee', sort: r => r.roleName ?? '',
+                    cell: r => (
+                      <div className={cn('min-w-[160px]', r.isActive === false && 'opacity-60')}>
+                        <div className="font-medium">{r.roleName || '—'}{r.committeeId && <span className="text-ink-3 font-normal ms-2 num">{r.committeeId}</span>}</div>
+                        {r.notes && <div className="text-[11.5px] text-ink-3 line-clamp-1">{r.notes}</div>}
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          );
-        })()}
+                    ),
+                  },
+                  {
+                    key: 'active', header: isAr ? 'الحالة' : 'Status', sort: r => (r.isActive === false ? 1 : 0),
+                    cell: r => {
+                      const inactive = r.isActive === false;
+                      return (
+                        <button type="button" onClick={() => handleToggleActive(r)} disabled={togglingId === r.id}
+                          className={cn('inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[11.5px] font-medium transition-colors disabled:opacity-50',
+                            inactive ? 'bg-surface-3 text-ink-3 hover:text-ink' : 'bg-ok/12 text-ok hover:bg-ok/20')}>
+                          <span className="size-1.5 rounded-full bg-current" />
+                          {inactive ? (isAr ? 'معطّلة' : 'Inactive') : (isAr ? 'نشطة' : 'Active')}
+                        </button>
+                      );
+                    },
+                  },
+                ] satisfies Column<GovernanceDecisionRight>[]} />
+              </>
+            )}
+          </Card>
+        </Rise>
+      )}
 
-        {/* ----------------------------------------------------------------
-            SECTION 2: GOVERNANCE DECISION RIGHTS (Sprint 2C)
-        ---------------------------------------------------------------- */}
+      {/* ── EVIDENCE + CONFORMANCE (Sprint 2F) ──────────────────────────── */}
+      {tab === 'evidence' && (
+        <Stagger className="space-y-4">
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'أدلة الحوكمة' : 'Governance evidence'}
+                subtitle={isAr ? 'المستندات والأدلة الداعمة لعمليات الحوكمة' : 'Documents and references supporting governance processes'}
+                icon={<FileSearch className="size-4" />}
+                action={<Button size="sm" variant={showEvForm ? 'secondary' : 'primary'} icon={showEvForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowEvForm(v => !v); setEvForm(BLANK_EV); }}>
+                  {showEvForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'دليل جديد' : 'Add evidence')}
+                </Button>}
+              />
+              {showEvForm && (
+                <InlineForm draft={evDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'عنوان الدليل' : 'Evidence title'} required className="sm:col-span-2">
+                      <Input value={evForm.title} onChange={e => setEvForm(f => ({ ...f, title: e.target.value }))} placeholder={isAr ? 'عنوان واضح للدليل' : 'Clear evidence title'} />
+                    </Field>
+                    <Field label={isAr ? 'النوع' : 'Type'}>
+                      <Select value={evForm.evidenceType ?? 'document'} onChange={e => setEvForm(f => ({ ...f, evidenceType: e.target.value as EvidenceItem['evidenceType'] }))}>
+                        {EV_TYPE_FORM.map(v => <option key={v} value={v}>{EV_TYPE[v][lang]}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'الحالة' : 'Status'}>
+                      <Select value={evForm.status ?? 'draft'} onChange={e => setEvForm(f => ({ ...f, status: e.target.value as EvidenceItem['status'] }))}>
+                        {EV_STATUS_FORM.map(v => <option key={v} value={v}>{EV_STATUS[v][lang]}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'الرابط' : 'URL'}>
+                      <Input dir="ltr" value={evForm.url ?? ''} onChange={e => setEvForm(f => ({ ...f, url: e.target.value }))} placeholder="https://..." />
+                    </Field>
+                    <Field label={isAr ? 'رمز المرجع' : 'Reference'}>
+                      <Input dir="ltr" value={evForm.referenceCode ?? ''} onChange={e => setEvForm(f => ({ ...f, referenceCode: e.target.value }))} placeholder="GOV-DOC-001" />
+                    </Field>
+                    <Field label={isAr ? 'الوصف' : 'Description'} className="sm:col-span-2">
+                      <Input value={evForm.description ?? ''} onChange={e => setEvForm(f => ({ ...f, description: e.target.value }))} placeholder={isAr ? 'وصف مختصر…' : 'Brief description…'} />
+                    </Field>
+                  </FormGrid>
+                  <SaveBar draft={evDraft} onSave={handleCreateEvidence} onCancel={() => setShowEvForm(false)} saving={savingEv} isAr={isAr} />
+                </InlineForm>
+              )}
+              {evidenceLoading ? <Skeleton className="h-32" /> : evidence.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<FileSearch className="size-6" />} title={isAr ? 'لا توجد أدلة مسجلة' : 'No governance evidence recorded yet'} />
+              ) : (
+                <DataTable lang={lang} rows={evidence} rowKey={e => e.id} exportName="governance-evidence" columns={[
+                  {
+                    key: 'title', header: isAr ? 'الدليل' : 'Evidence', sort: e => e.title,
+                    cell: e => (
+                      <div className="min-w-[220px]">
+                        <div className="font-medium">{e.title}</div>
+                        {e.description && <div className="text-[11.5px] text-ink-3 line-clamp-1">{e.description}</div>}
+                      </div>
+                    ),
+                  },
+                  { key: 'type', header: isAr ? 'النوع' : 'Type', hideBelow: 'md', sort: e => e.evidenceType ?? 'other', cell: e => <StatusChip map={EV_TYPE} value={e.evidenceType ?? 'other'} lang={lang} size="xs" dot={false} /> },
+                  { key: 'ref', header: isAr ? 'المرجع' : 'Reference', hideBelow: 'lg', sort: e => e.referenceCode ?? '', cell: e => <span className="num text-ink-2 text-[12px]">{e.referenceCode || '—'}</span> },
+                  { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: e => e.status ?? 'draft', cell: e => <StatusChip map={EV_STATUS} value={e.status ?? 'draft'} lang={lang} size="xs" /> },
+                  {
+                    key: 'url', header: '', cell: e => e.url
+                      ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-brand hover:underline"><ExternalLink className="size-3.5" />{isAr ? 'فتح الرابط' : 'Open'}</a>
+                      : null,
+                  },
+                ] satisfies Column<EvidenceItem>[]} />
+              )}
+            </Card>
+          </Rise>
 
-        <SectionHeader
-          title={isAr ? 'صلاحيات القرار الحوكمي' : 'Governance Decision Rights'}
-          subtitle={isAr ? 'تحديد من يملك صلاحية التوصية او الاعتماد او الرفض' : 'Define who holds authority to recommend, approve, or reject decisions'}
-          onAdd={() => { setShowRightForm(true); setRightForm(BLANK_RIGHT); setRightFormErr(''); }}
-          addLabel={isAr ? 'اضافة صلاحية' : 'Add Right'}
-        />
-
-        {rightsLoading && <LoadingRow isAr={isAr} />}
-        {!rightsLoading && rightsError && <ErrorRow message={rightsError} />}
-        {!rightsLoading && !rightsError && rights.length === 0 && (
-          <EmptyRow icon="shield" label={isAr ? 'لا توجد صلاحيات محددة بعد' : 'No decision rights defined yet'} />
-        )}
-        {!rightsLoading && !rightsError && rights.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-              {SCOPE_OPTIONS.map(scope => {
-                const count = rights.filter(r => r.scope === scope).length;
-                if (count === 0) return null;
-                const cfg = SCOPE_CFG[scope];
-                return (
-                  <span key={scope} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 20, background: cfg.bg, color: cfg.color, fontWeight: 600 }}>
-                    {isAr ? cfg.ar : scope} · {count}
-                  </span>
-                );
-              })}
-              <span style={{ fontSize: 11, color: '#94a3b8', marginInlineStart: 'auto' }}>
-                {rights.filter(r => r.isActive !== false).length} {isAr ? 'نشط' : 'active'} / {rights.length}
-              </span>
-            </div>
-            {rights.map(right => {
-              const scopeCfg = SCOPE_CFG[right.scope];
-              const dtypeCfg = DTYPE_CFG[right.decisionType];
-              const authCfg  = right.authorityLevel ? AUTH_CFG[right.authorityLevel] : null;
-              const inactive = right.isActive === false;
-              return (
-                <div key={right.id} style={{ background: inactive ? '#f8fafc' : 'var(--color-bg-card)', border: `1px solid ${inactive ? '#e2e8f0' : 'var(--color-border)'}`, borderRadius: 10, padding: '12px 16px', opacity: inactive ? 0.65 : 1, display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20, background: scopeCfg.bg, color: scopeCfg.color, flexShrink: 0 }}>
-                    {isAr ? scopeCfg.ar : right.scope}
-                  </span>
-                  <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20, background: `${dtypeCfg.color}14`, color: dtypeCfg.color, border: `1px solid ${dtypeCfg.color}30`, flexShrink: 0 }}>
-                    {isAr ? dtypeCfg.ar : right.decisionType}
-                  </span>
-                  {authCfg && (
-                    <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20, background: authCfg.bg, color: authCfg.color, flexShrink: 0 }}>
-                      {isAr ? authCfg.ar : right.authorityLevel}
-                    </span>
-                  )}
-                  <div style={{ flex: 1, minWidth: 120 }}>
-                    {right.roleName && <span style={{ fontSize: 12, color: '#374151', fontWeight: 500 }}>{right.roleName}</span>}
-                    {right.committeeId && <span style={{ fontSize: 12, color: '#374151', marginInlineStart: 8 }}>{right.committeeId}</span>}
-                    {right.notes && <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{right.notes}</div>}
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'سجل الامتثال والمطابقة' : 'Conformance summary'}
+                subtitle={isAr ? 'تقييم مدى مطابقة العمليات لمتطلبات الحوكمة' : 'Assessment of process conformance to governance requirements'}
+                icon={<ClipboardCheck className="size-4" />}
+                action={<Button size="sm" variant={showCfForm ? 'secondary' : 'primary'} icon={showCfForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowCfForm(v => !v); setCfForm(BLANK_CF); }}>
+                  {showCfForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'تقييم جديد' : 'Add assessment')}
+                </Button>}
+              />
+              {showCfForm && (
+                <InlineForm draft={cfDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'مجال المطابقة' : 'Area'}>
+                      <Select value={cfForm.conformanceArea ?? 'other'} onChange={e => setCfForm(f => ({ ...f, conformanceArea: e.target.value as ConformanceRecord['conformanceArea'] }))}>
+                        {Object.entries(CF_AREAS).map(([v, l]) => <option key={v} value={v}>{l[lang]}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'الحالة' : 'Status'}>
+                      <Select value={cfForm.status ?? 'not_assessed'} onChange={e => setCfForm(f => ({ ...f, status: e.target.value as ConformanceRecord['status'] }))}>
+                        {Object.entries(CF_STATUS).map(([v, s]) => <option key={v} value={v}>{s[lang]}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'المبرر' : 'Rationale'} className="sm:col-span-2">
+                      <Input value={cfForm.rationale ?? ''} onChange={e => setCfForm(f => ({ ...f, rationale: e.target.value }))} placeholder={isAr ? 'اشرح أساس التقييم…' : 'Explain basis for assessment…'} />
+                    </Field>
+                  </FormGrid>
+                  <SaveBar draft={cfDraft} onSave={handleCreateConformance} onCancel={() => setShowCfForm(false)} saving={savingCf} isAr={isAr} />
+                </InlineForm>
+              )}
+              {conformance.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<ClipboardCheck className="size-6" />} title={isAr ? 'لا توجد تقييمات مطابقة مسجلة' : 'No conformance assessments recorded yet'} />
+              ) : (
+                <>
+                  <div className="mb-5">
+                    <StackedBar height={36} segments={Object.keys(CF_STATUS).map(k => ({
+                      value: conformance.filter(c => (c.status ?? 'not_assessed') === k).length,
+                      color: TONE_COLOR[CF_STATUS[k].tone], hatch: CF_STATUS[k].tone === 'neutral', label: CF_STATUS[k][lang],
+                    }))} />
+                    <Legend className="mt-3" items={Object.keys(CF_STATUS).map(k => ({
+                      label: CF_STATUS[k][lang], color: TONE_COLOR[CF_STATUS[k].tone], hatch: CF_STATUS[k].tone === 'neutral',
+                      value: conformance.filter(c => (c.status ?? 'not_assessed') === k).length,
+                    })).filter(i => i.value > 0)} />
                   </div>
-                  <button onClick={() => handleToggleActive(right)} disabled={togglingId === right.id} style={{ padding: '3px 10px', fontSize: 11, fontWeight: 600, borderRadius: 20, border: 'none', cursor: 'pointer', background: inactive ? '#f1f5f9' : '#dcfce7', color: inactive ? '#64748b' : '#15803d', flexShrink: 0 }}>
-                    {inactive ? (isAr ? 'معطل' : 'Inactive') : (isAr ? 'نشط' : 'Active')}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  <DataTable lang={lang} rows={conformance} rowKey={c => c.id} columns={[
+                    { key: 'area', header: isAr ? 'المجال' : 'Area', sort: c => c.conformanceArea ?? 'other', cell: c => <span className="font-medium">{(CF_AREAS[c.conformanceArea ?? 'other'] ?? CF_AREAS.other)[lang]}</span> },
+                    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: c => c.status ?? 'not_assessed', cell: c => <StatusChip map={CF_STATUS} value={c.status ?? 'not_assessed'} lang={lang} size="xs" /> },
+                    { key: 'why', header: isAr ? 'المبرر' : 'Rationale', hideBelow: 'md', cell: c => <span className="text-ink-2 text-[12.5px] line-clamp-2">{c.rationale || '—'}</span> },
+                  ] satisfies Column<ConformanceRecord>[]} />
+                </>
+              )}
+            </Card>
+          </Rise>
+        </Stagger>
+      )}
 
-        {/* ----------------------------------------------------------------
-            SECTION 3: GOVERNANCE EVIDENCE (Sprint 2F)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'ادلة الحوكمة' : 'Governance Evidence'}
-          subtitle={isAr ? 'المستندات والادلة الداعمة لعمليات الحوكمة' : 'Documents and references supporting governance processes'}
-          onAdd={() => { setShowEvForm(v => !v); setEvForm(BLANK_EV); }}
-          addLabel={showEvForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'دليل جديد' : 'Add Evidence')}
-        />
-
-        {showEvForm && (
-          <InlineFormCard draft={evDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'عنوان الدليل *' : 'Evidence Title *'}</label>
-                <input style={inp} value={evForm.title} onChange={e => setEvForm(f => ({ ...f, title: e.target.value }))}
-                  placeholder={isAr ? 'عنوان واضح للدليل' : 'Clear evidence title'} />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'النوع' : 'Type'}</label>
-                <select style={inp} value={evForm.evidenceType ?? 'document'} onChange={e => setEvForm(f => ({ ...f, evidenceType: e.target.value as EvidenceItem['evidenceType'] }))}>
-                  {[['document','وثيقة','Document'],['link','رابط','Link'],['note','ملاحظة','Note'],['approval','اعتماد','Approval'],['meeting_minutes','محضر اجتماع','Meeting Minutes'],['report','تقرير','Report'],['other','اخرى','Other']].map(([v,ar,en]) => (
-                    <option key={v} value={v}>{isAr ? ar : en}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'الحالة' : 'Status'}</label>
-                <select style={inp} value={evForm.status ?? 'draft'} onChange={e => setEvForm(f => ({ ...f, status: e.target.value as EvidenceItem['status'] }))}>
-                  {[['draft','مسودة','Draft'],['submitted','مرسل','Submitted'],['accepted','مقبول','Accepted'],['rejected','مرفوض','Rejected']].map(([v,ar,en]) => (
-                    <option key={v} value={v}>{isAr ? ar : en}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'الرابط' : 'URL'}</label>
-                <input style={inp} value={evForm.url ?? ''} onChange={e => setEvForm(f => ({ ...f, url: e.target.value }))} placeholder="https://..." />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'رمز المرجع' : 'Reference'}</label>
-                <input style={inp} value={evForm.referenceCode ?? ''} onChange={e => setEvForm(f => ({ ...f, referenceCode: e.target.value }))} placeholder="GOV-DOC-001" />
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'الوصف' : 'Description'}</label>
-                <input style={inp} value={evForm.description ?? ''} onChange={e => setEvForm(f => ({ ...f, description: e.target.value }))} placeholder={isAr ? 'وصف مختصر...' : 'Brief description...'} />
-              </div>
-            </div>
-            <FormActions draft={evDraft} onSave={handleCreateEvidence} onCancel={() => setShowEvForm(false)} saving={savingEv} isAr={isAr} />
-          </InlineFormCard>
-        )}
-
-        {evidenceLoading ? <LoadingRow isAr={isAr} /> : evidence.length === 0 ? (
-          <EmptyRow icon="search" label={isAr ? 'لا توجد ادلة مسجلة' : 'No governance evidence recorded yet'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {evidence.map(ev => {
-              const color = EV_COLORS[ev.evidenceType ?? 'other'] ?? '#94a3b8';
-              const STATUS_LABELS: Record<string, string> = { draft: isAr ? 'مسودة' : 'Draft', submitted: isAr ? 'مرسل' : 'Submitted', accepted: isAr ? 'مقبول' : 'Accepted', rejected: isAr ? 'مرفوض' : 'Rejected', archived: isAr ? 'مؤرشف' : 'Archived' };
-              return (
-                <div key={ev.id} style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 10, alignItems: 'flex-start', borderInlineStart: `3px solid ${color}` }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>{ev.title}</span>
-                      <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: '#f1f5f9', color: '#64748b' }}>{STATUS_LABELS[ev.status ?? 'draft'] ?? 'Draft'}</span>
+      {/* ── ACCOUNTABILITY + RACI (Sprint 2G) ───────────────────────────── */}
+      {tab === 'accountability' && (
+        <Stagger className="space-y-4">
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'أدوار المساءلة' : 'Accountability roles'}
+                subtitle={isAr ? 'تعريف الأدوار المرتبطة بالمساءلة في نطاقات مكتب إدارة المشاريع' : 'Define accountability roles across PMO scopes'}
+                icon={<Users className="size-4" />}
+                action={<Button size="sm" variant={showRoleForm ? 'secondary' : 'primary'} icon={showRoleForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowRoleForm(v => !v); setRoleForm(BLANK_ROLE); }}>
+                  {showRoleForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'إضافة دور' : 'Add role')}
+                </Button>}
+              />
+              {showRoleForm && (
+                <InlineForm draft={roleDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'اسم الدور (بالعربية)' : 'Role name (Arabic)'} required>
+                      <Input value={roleForm.name} onChange={e => setRoleForm(f => ({ ...f, name: e.target.value }))} placeholder={isAr ? 'مثال: مدير المشروع' : 'e.g. Project Manager'} />
+                    </Field>
+                    <Field label={isAr ? 'اسم الدور (بالإنجليزية)' : 'Role name (English)'}>
+                      <Input dir="ltr" value={roleForm.nameEn ?? ''} onChange={e => setRoleForm(f => ({ ...f, nameEn: e.target.value }))} placeholder="e.g. Project Manager" />
+                    </Field>
+                    <Field label={isAr ? 'رمز الدور' : 'Role code'}>
+                      <Input dir="ltr" value={roleForm.code ?? ''} onChange={e => setRoleForm(f => ({ ...f, code: e.target.value }))} placeholder="PM, PMO-DIR, ..." />
+                    </Field>
+                    <Field label={isAr ? 'النطاق' : 'Scope'}>
+                      <Select value={roleForm.scope ?? 'governance'} onChange={e => setRoleForm(f => ({ ...f, scope: e.target.value as AccountabilityRole['scope'] }))}>
+                        {ROLE_SCOPE_OPTIONS.map(s => <option key={s} value={s}>{ROLE_SCOPE_LABEL[s as string]?.[lang] ?? s}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'الوصف' : 'Description'} className="sm:col-span-2">
+                      <Input value={roleForm.description ?? ''} onChange={e => setRoleForm(f => ({ ...f, description: e.target.value }))} placeholder={isAr ? 'وصف مختصر للدور…' : 'Brief description of the role…'} />
+                    </Field>
+                    <div className="sm:col-span-2">
+                      <Toggle checked={roleForm.isActive !== false} onChange={v => setRoleForm(f => ({ ...f, isActive: v }))} label={isAr ? 'الدور نشط' : 'Role is active'} />
                     </div>
-                    {ev.description && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{ev.description}</div>}
-                    <div style={{ display: 'flex', gap: 10, fontSize: 11, color: '#94a3b8', marginTop: 3, flexWrap: 'wrap' }}>
-                      {ev.referenceCode && <span>{ev.referenceCode}</span>}
-                      {ev.url && <a href={ev.url} target="_blank" rel="noopener noreferrer" style={{ color: '#2563eb', textDecoration: 'none' }}>{isAr ? 'فتح الرابط' : 'Open'}</a>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ----------------------------------------------------------------
-            SECTION 4: CONFORMANCE SUMMARY (Sprint 2F)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'سجل الامتثال والمطابقة' : 'Conformance Summary'}
-          subtitle={isAr ? 'تقييم مدى مطابقة العمليات لمتطلبات الحوكمة' : 'Assessment of process conformance to governance requirements'}
-          onAdd={() => { setShowCfForm(v => !v); setCfForm(BLANK_CF); }}
-          addLabel={showCfForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'تقييم جديد' : 'Add Assessment')}
-        />
-
-        {showCfForm && (
-          <InlineFormCard draft={cfDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'مجال المطابقة' : 'Area'}</label>
-                <select style={inp} value={cfForm.conformanceArea ?? 'other'} onChange={e => setCfForm(f => ({ ...f, conformanceArea: e.target.value as ConformanceRecord['conformanceArea'] }))}>
-                  {Object.entries(CF_AREAS).map(([v, [ar, en]]) => <option key={v} value={v}>{isAr ? ar : en}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'الحالة' : 'Status'}</label>
-                <select style={inp} value={cfForm.status ?? 'not_assessed'} onChange={e => setCfForm(f => ({ ...f, status: e.target.value as ConformanceRecord['status'] }))}>
-                  {Object.entries(CF_STATUS).map(([v, s]) => <option key={v} value={v}>{isAr ? s.ar : s.en}</option>)}
-                </select>
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'المبرر' : 'Rationale'}</label>
-                <input style={inp} value={cfForm.rationale ?? ''} onChange={e => setCfForm(f => ({ ...f, rationale: e.target.value }))} placeholder={isAr ? 'اشرح اساس التقييم...' : 'Explain basis for assessment...'} />
-              </div>
-            </div>
-            <FormActions draft={cfDraft} onSave={handleCreateConformance} onCancel={() => setShowCfForm(false)} saving={savingCf} isAr={isAr} />
-          </InlineFormCard>
-        )}
-
-        {conformance.length === 0 ? (
-          <EmptyRow icon="clipboard" label={isAr ? 'لا توجد تقييمات امتثال مسجلة' : 'No conformance assessments recorded yet'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {conformance.map(cf => {
-              const sc = CF_STATUS[cf.status ?? 'not_assessed'] ?? CF_STATUS.not_assessed;
-              const [arArea, enArea] = CF_AREAS[cf.conformanceArea ?? 'other'] ?? ['اخرى', 'Other'];
-              return (
-                <div key={cf.id} style={{ background: 'var(--color-bg-card)', border: `1px solid ${sc.color}30`, borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-navy)' }}>{isAr ? arArea : enArea}</span>
-                      <span style={{ fontSize: 10, fontWeight: 700, color: sc.color, background: sc.bg, padding: '2px 8px', borderRadius: 99 }}>{isAr ? sc.ar : sc.en}</span>
-                    </div>
-                    {cf.rationale && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{cf.rationale}</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ----------------------------------------------------------------
-            SECTION 5: ACCOUNTABILITY ROLES (Sprint 2G)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'ادوار المساءلة' : 'Accountability Roles'}
-          subtitle={isAr ? 'تعريف الادوار المرتبطة بالمساءلة في نطاقات PMO المختلفة' : 'Define accountability roles across PMO scopes'}
-          onAdd={() => { setShowRoleForm(v => !v); setRoleForm(BLANK_ROLE); }}
-          addLabel={showRoleForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'اضافة دور' : 'Add Role')}
-        />
-
-        {showRoleForm && (
-          <InlineFormCard draft={roleDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'اسم الدور (عربي) *' : 'Role Name (Arabic) *'}</label>
-                <input style={inp} value={roleForm.name} onChange={e => setRoleForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder={isAr ? 'مثال: مدير المشروع' : 'e.g. Project Manager'} />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'اسم الدور (انجليزي)' : 'Role Name (English)'}</label>
-                <input style={inp} value={roleForm.nameEn ?? ''} onChange={e => setRoleForm(f => ({ ...f, nameEn: e.target.value }))}
-                  placeholder="e.g. Project Manager" />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'رمز الدور' : 'Role Code'}</label>
-                <input style={inp} value={roleForm.code ?? ''} onChange={e => setRoleForm(f => ({ ...f, code: e.target.value }))}
-                  placeholder="PM, PMO-DIR, ..." />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'النطاق' : 'Scope'}</label>
-                <select style={inp} value={roleForm.scope ?? 'governance'} onChange={e => setRoleForm(f => ({ ...f, scope: e.target.value as AccountabilityRole['scope'] }))}>
-                  {ROLE_SCOPE_OPTIONS.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'الوصف' : 'Description'}</label>
-                <input style={inp} value={roleForm.description ?? ''} onChange={e => setRoleForm(f => ({ ...f, description: e.target.value }))}
-                  placeholder={isAr ? 'وصف مختصر للدور...' : 'Brief description of the role...'} />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <input type="checkbox" id="roleActive" checked={roleForm.isActive !== false} onChange={e => setRoleForm(f => ({ ...f, isActive: e.target.checked }))} style={{ width: 16, height: 16, cursor: 'pointer' }} />
-                <label htmlFor="roleActive" style={{ fontSize: 13, color: '#374151', cursor: 'pointer' }}>
-                  {isAr ? 'الدور نشط' : 'Role is active'}
-                </label>
-              </div>
-            </div>
-            <FormActions draft={roleDraft} onSave={handleCreateRole} onCancel={() => setShowRoleForm(false)} saving={savingRole} isAr={isAr} disabled={!roleForm.name.trim()} />
-          </InlineFormCard>
-        )}
-
-        {acctLoading ? <LoadingRow isAr={isAr} /> : roles.length === 0 ? (
-          <EmptyRow icon="person" label={isAr ? 'لا توجد ادوار محددة بعد' : 'No accountability roles defined yet'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {roles.map(role => {
-              const inactive = role.isActive === false;
-              return (
-                <div key={role.id} style={{ background: inactive ? '#f8fafc' : 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'flex-start', opacity: inactive ? 0.65 : 1 }}>
-                  {role.code && (
-                    <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 10px', borderRadius: 20, background: '#0f1f3d', color: '#fff', flexShrink: 0 }}>
-                      {role.code}
-                    </span>
-                  )}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>{isAr ? role.name : (role.nameEn || role.name)}</span>
-                      {role.scope && (
-                        <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: '#f1f5f9', color: '#64748b' }}>{role.scope}</span>
-                      )}
-                      <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: inactive ? '#f1f5f9' : '#dcfce7', color: inactive ? '#64748b' : '#15803d' }}>
-                        {inactive ? (isAr ? 'معطل' : 'Inactive') : (isAr ? 'نشط' : 'Active')}
-                      </span>
-                    </div>
-                    {role.description && <div style={{ fontSize: 11, color: '#64748b', marginTop: 3 }}>{role.description}</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ----------------------------------------------------------------
-            SECTION 6: RACI ASSIGNMENTS (Sprint 2G)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'مصفوفة RACI للحوكمة' : 'RACI Assignments - Governance'}
-          subtitle={isAr ? 'تسجيل المسؤوليات والمحاسبة لانشطة الحوكمة' : 'Record Responsible/Accountable/Consulted/Informed for governance activities'}
-          onAdd={() => { setShowRaciForm(v => !v); setRaciForm(BLANK_RACI); }}
-          addLabel={showRaciForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'اضافة مهمة' : 'Add Assignment')}
-        />
-
-        {showRaciForm && (
-          <InlineFormCard draft={raciDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'نوع الهدف' : 'Target Type'}</label>
-                <select style={inp} value={raciForm.targetType} onChange={e => setRaciForm(f => ({ ...f, targetType: e.target.value as RaciAssignment['targetType'] }))}>
-                  {RACI_TARGET_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'نوع RACI' : 'RACI Type'}</label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(Object.keys(RACI_CFG) as RaciAssignment['raci'][]).map(r => {
-                    const cfg = RACI_CFG[r];
-                    const selected = raciForm.raci === r;
+                  </FormGrid>
+                  <SaveBar draft={roleDraft} onSave={handleCreateRole} onCancel={() => setShowRoleForm(false)} saving={savingRole} isAr={isAr} disabled={!roleForm.name.trim()} />
+                </InlineForm>
+              )}
+              {acctLoading ? <Skeleton className="h-32" /> : roles.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<Users className="size-6" />} title={isAr ? 'لا توجد أدوار محددة بعد' : 'No accountability roles defined yet'} />
+              ) : (
+                <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {roles.map(role => {
+                    const inactive = role.isActive === false;
                     return (
-                      <button key={r} type="button" onClick={() => setRaciForm(f => ({ ...f, raci: r }))}
-                        style={{ padding: '4px 12px', fontSize: 11, borderRadius: 20, cursor: 'pointer', border: `1.5px solid ${selected ? cfg.color : '#e2e8f0'}`, background: selected ? cfg.bg : '#fff', color: selected ? cfg.color : '#64748b', fontWeight: selected ? 700 : 400 }}>
-                        <strong>{cfg.letter}</strong> {isAr ? cfg.ar : r}
-                      </button>
+                      <div key={role.id} className={cn('rounded-inner border border-line bg-surface-2 p-4', inactive && 'opacity-60')}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {role.code && <Chip tone="dark" size="xs"><span className="num">{role.code}</span></Chip>}
+                            <span className="font-semibold text-[13.5px] truncate">{isAr ? role.name : (role.nameEn || role.name)}</span>
+                          </div>
+                          <Chip tone={inactive ? 'neutral' : 'ok'} size="xs" dot>{inactive ? (isAr ? 'معطّل' : 'Inactive') : (isAr ? 'نشط' : 'Active')}</Chip>
+                        </div>
+                        {role.scope && <div className="mt-2"><Chip size="xs">{ROLE_SCOPE_LABEL[role.scope as string]?.[lang] ?? role.scope}</Chip></div>}
+                        {role.description && <p className="text-[12px] text-ink-3 mt-2 line-clamp-2">{role.description}</p>}
+                      </div>
                     );
                   })}
                 </div>
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'النشاط / المهمة' : 'Activity'}</label>
-                <input style={inp} value={raciForm.activity ?? ''} onChange={e => setRaciForm(f => ({ ...f, activity: e.target.value }))}
-                  placeholder={isAr ? 'مثال: اعتماد ميزانية المشروع' : 'e.g. Approve project budget'} />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'اسم الدور' : 'Role Name'}</label>
-                <input style={inp} value={raciForm.roleName ?? ''} onChange={e => setRaciForm(f => ({ ...f, roleName: e.target.value }))}
-                  placeholder={isAr ? 'مثال: مدير PMO' : 'e.g. PMO Director'} />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'اسم الشخص' : 'Person Name'}</label>
-                <input style={inp} value={raciForm.userName ?? ''} onChange={e => setRaciForm(f => ({ ...f, userName: e.target.value }))}
-                  placeholder={isAr ? 'اختياري' : 'Optional'} />
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'ملاحظات' : 'Notes'}</label>
-                <input style={inp} value={raciForm.notes ?? ''} onChange={e => setRaciForm(f => ({ ...f, notes: e.target.value }))}
-                  placeholder={isAr ? 'ملاحظات اضافية...' : 'Additional notes...'} />
-              </div>
-            </div>
-            <FormActions draft={raciDraft} onSave={handleCreateRaci} onCancel={() => setShowRaciForm(false)} saving={savingRaci} isAr={isAr} />
-          </InlineFormCard>
-        )}
+              )}
+            </Card>
+          </Rise>
 
-        {!acctLoading && raciItems.length === 0 ? (
-          <EmptyRow icon="raci" label={isAr ? 'لا توجد مهام RACI مسجلة' : 'No RACI assignments recorded yet'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {raciItems.map(ra => {
-              const cfg = RACI_CFG[ra.raci];
-              return (
-                <div key={ra.id} style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'flex-start', borderInlineStart: `3px solid ${cfg.color}` }}>
-                  <div style={{ width: 28, height: 28, borderRadius: '50%', background: cfg.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 13, color: cfg.color, flexShrink: 0 }}>
-                    {cfg.letter}
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'مصفوفة RACI للحوكمة' : 'RACI assignments: governance'}
+                subtitle={isAr ? 'تسجيل المسؤوليات والمساءلة لأنشطة الحوكمة' : 'Record Responsible/Accountable/Consulted/Informed for governance activities'}
+                icon={<Grid3x3 className="size-4" />}
+                action={<Button size="sm" variant={showRaciForm ? 'secondary' : 'primary'} icon={showRaciForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowRaciForm(v => !v); setRaciForm(BLANK_RACI); }}>
+                  {showRaciForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'إضافة مهمة' : 'Add assignment')}
+                </Button>}
+              />
+              {showRaciForm && (
+                <InlineForm draft={raciDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'نوع الهدف' : 'Target type'}>
+                      <Select value={raciForm.targetType} onChange={e => setRaciForm(f => ({ ...f, targetType: e.target.value as RaciAssignment['targetType'] }))}>
+                        {RACI_TARGET_TYPES.map(t => <option key={t} value={t}>{TARGET_LABEL[t]?.[lang] ?? t}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'نوع RACI' : 'RACI type'}>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(Object.keys(RACI_MAP) as RaciAssignment['raci'][]).map(r => (
+                          <ChoicePill key={r} on={raciForm.raci === r} tone={RACI_MAP[r].tone} onClick={() => setRaciForm(f => ({ ...f, raci: r }))}>
+                            <strong className="num">{RACI_MAP[r].letter}</strong> {RACI_MAP[r][lang]}
+                          </ChoicePill>
+                        ))}
+                      </div>
+                    </Field>
+                    <Field label={isAr ? 'النشاط / المهمة' : 'Activity'} className="sm:col-span-2">
+                      <Input value={raciForm.activity ?? ''} onChange={e => setRaciForm(f => ({ ...f, activity: e.target.value }))} placeholder={isAr ? 'مثال: اعتماد ميزانية المشروع' : 'e.g. Approve project budget'} />
+                    </Field>
+                    <Field label={isAr ? 'اسم الدور' : 'Role name'}>
+                      <Input value={raciForm.roleName ?? ''} onChange={e => setRaciForm(f => ({ ...f, roleName: e.target.value }))} placeholder={isAr ? 'مثال: مدير مكتب إدارة المشاريع' : 'e.g. PMO Director'} />
+                    </Field>
+                    <Field label={isAr ? 'اسم الشخص' : 'Person name'}>
+                      <Input value={raciForm.userName ?? ''} onChange={e => setRaciForm(f => ({ ...f, userName: e.target.value }))} placeholder={isAr ? 'اختياري' : 'Optional'} />
+                    </Field>
+                    <Field label={isAr ? 'ملاحظات' : 'Notes'} className="sm:col-span-2">
+                      <Input value={raciForm.notes ?? ''} onChange={e => setRaciForm(f => ({ ...f, notes: e.target.value }))} placeholder={isAr ? 'ملاحظات إضافية…' : 'Additional notes…'} />
+                    </Field>
+                  </FormGrid>
+                  <SaveBar draft={raciDraft} onSave={handleCreateRaci} onCancel={() => setShowRaciForm(false)} saving={savingRaci} isAr={isAr} />
+                </InlineForm>
+              )}
+              {!acctLoading && raciItems.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<Grid3x3 className="size-6" />} title={isAr ? 'لا توجد مهام RACI مسجلة' : 'No RACI assignments recorded yet'} />
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+                    {(Object.keys(RACI_MAP) as RaciAssignment['raci'][]).map(r => (
+                      <MiniStat key={r} label={`${RACI_MAP[r].letter} · ${RACI_MAP[r][lang]}`} value={fmtNum(raciItems.filter(x => x.raci === r).length, lang)} tone={RACI_MAP[r].tone} />
+                    ))}
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      {ra.activity && <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>{ra.activity}</span>}
-                      <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: cfg.bg, color: cfg.color, fontWeight: 600 }}>
-                        {isAr ? cfg.ar : ra.raci}
-                      </span>
-                      <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: '#f1f5f9', color: '#64748b' }}>{ra.targetType}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 12, fontSize: 11, color: '#64748b', marginTop: 3, flexWrap: 'wrap' }}>
-                      {ra.roleName && <span>Role: {ra.roleName}</span>}
-                      {ra.userName && <span>Person: {ra.userName}</span>}
-                    </div>
-                    {ra.notes && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{ra.notes}</div>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                  <DataTable lang={lang} rows={raciItems} rowKey={r => r.id} exportName="governance-raci" columns={[
+                    {
+                      key: 'raci', header: 'RACI', width: '64px', sort: r => RACI_MAP[r.raci]?.letter ?? r.raci,
+                      cell: r => <span className={cn('grid place-items-center size-8 rounded-xl num font-semibold text-[13px]', TONE_TILE[RACI_MAP[r.raci]?.tone ?? 'neutral'])}>{RACI_MAP[r.raci]?.letter ?? '?'}</span>,
+                    },
+                    {
+                      key: 'activity', header: isAr ? 'النشاط' : 'Activity', sort: r => r.activity ?? '',
+                      cell: r => (
+                        <div className="min-w-[200px]">
+                          <div className="font-medium">{r.activity || '—'}</div>
+                          {r.notes && <div className="text-[11.5px] text-ink-3 line-clamp-1">{r.notes}</div>}
+                        </div>
+                      ),
+                    },
+                    { key: 'type', header: isAr ? 'الدور في المصفوفة' : 'Assignment', hideBelow: 'md', sort: r => r.raci, cell: r => <StatusChip map={RACI_MAP} value={r.raci} lang={lang} size="xs" /> },
+                    { key: 'target', header: isAr ? 'الهدف' : 'Target', hideBelow: 'lg', sort: r => r.targetType, cell: r => <Chip size="xs">{TARGET_LABEL[r.targetType]?.[lang] ?? r.targetType}</Chip> },
+                    { key: 'role', header: isAr ? 'الدور' : 'Role', sort: r => r.roleName ?? '', cell: r => <span className="text-ink-2">{r.roleName || '—'}</span> },
+                    { key: 'person', header: isAr ? 'الشخص' : 'Person', hideBelow: 'md', sort: r => r.userName ?? '', cell: r => <span className="text-ink-2">{r.userName || '—'}</span> },
+                  ] satisfies Column<RaciAssignment>[]} />
+                </>
+              )}
+            </Card>
+          </Rise>
+        </Stagger>
+      )}
 
-        {/* ----------------------------------------------------------------
-            SECTION 7: STANDARD FRAMEWORKS (Sprint 2L)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'اطر المعايير والمقاييس' : 'Standard Frameworks'}
-          subtitle={isAr ? 'اضف الاطر المرجعية التي ترغب في قياس الامتثال بها — لا يتم ادخال معايير ISO تلقائياً' : 'Add reference frameworks to track alignment — ISO controls are not auto-seeded'}
-          onAdd={() => { setShowFwForm(v => !v); }}
-          addLabel={showFwForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'اضافة اطار' : 'Add Framework')}
-        />
-
-        {showFwForm && (
-          <InlineFormCard draft={fwDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'الرمز *' : 'Code *'}</label>
-                <input style={inp} value={fwForm.code}
-                  onChange={e => setFwForm(f => ({ ...f, code: e.target.value }))}
-                  placeholder='ISO-21500, PMBOK-7, ...' />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'الاصدار' : 'Version'}</label>
-                <input style={inp} value={fwForm.version ?? ''}
-                  onChange={e => setFwForm(f => ({ ...f, version: e.target.value }))}
-                  placeholder='2021, v7, ...' />
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'الاسم الكامل *' : 'Full Name *'}</label>
-                <input style={inp} value={fwForm.name}
-                  onChange={e => setFwForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder={isAr ? 'مثال: ادارة المشاريع وفق ISO 21500' : 'e.g. ISO 21500 Project Management'} />
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'الوصف' : 'Description'}</label>
-                <input style={inp} value={fwForm.description ?? ''}
-                  onChange={e => setFwForm(f => ({ ...f, description: e.target.value }))}
-                  placeholder={isAr ? 'وصف مختصر للاطار...' : 'Brief description...'} />
-              </div>
-            </div>
-            <FormActions
-              draft={fwDraft}
-              onSave={handleCreateFramework}
-              onCancel={() => setShowFwForm(false)}
-              saving={savingFw}
-              isAr={isAr}
-              disabled={!fwForm.code.trim() || !fwForm.name.trim()}
-            />
-          </InlineFormCard>
-        )}
-
-        {fwLoading ? <LoadingRow isAr={isAr} /> : frameworks.length === 0 ? (
-          <EmptyRow icon='fw' label={isAr ? 'لا توجد اطار معايير مضافة بعد — اضف الاطر التي تريد قياس التوافق معها' : 'No frameworks added yet — add the standards you want to align with'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {frameworks.map(fw => (
-              <div key={fw.id} style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                <span style={{ fontSize: 11, fontWeight: 800, padding: '2px 8px', borderRadius: 20, background: '#0f1f3d', color: '#fff', flexShrink: 0 }}>
-                  {fw.code}
-                </span>
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-navy)' }}>{fw.name}</span>
-                    {fw.version && <span style={{ fontSize: 10, color: '#64748b' }}>v{fw.version}</span>}
-                    <span style={{ fontSize: 10, padding: '1px 7px', borderRadius: 99, background: fw.status === 'active' ? '#dcfce7' : '#f1f5f9', color: fw.status === 'active' ? '#15803d' : '#64748b' }}>
-                      {fw.status}
-                    </span>
-                  </div>
-                  {fw.description && <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>{fw.description}</div>}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* ----------------------------------------------------------------
-            SECTION 8: STANDARD ALIGNMENTS (Sprint 2L)
-        ---------------------------------------------------------------- */}
-
-        <SectionHeader
-          title={isAr ? 'ربط التوافق مع المعايير' : 'Standard Alignments'}
-          subtitle={isAr ? 'سجل كيفية توافق انشطة الحوكمة مع الاطار المرجعي — هذا تقييم ذاتي للمتابعة فقط' : 'Record how governance activities relate to standards — advisory self-assessment only'}
-          onAdd={() => { setShowAlForm(v => !v); }}
-          addLabel={showAlForm ? (isAr ? 'الغاء' : 'Cancel') : (isAr ? 'اضافة ربط' : 'Add Alignment')}
-        />
-
-        {showAlForm && (
-          <InlineFormCard draft={alDraft}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'الاطار المرجعي' : 'Framework'}</label>
-                <select style={inp} value={alForm.frameworkId}
-                  onChange={e => {
-                    if (e.target.value === ADD_NEW) { setQuickFwForm({ code: '', name: '' }); setQuickFwError(''); setQuickFw(true); return; }
-                    setAlForm(f => ({ ...f, frameworkId: e.target.value }));
-                  }}>
-                  <option value=''>{isAr ? '-- اختر اطار --' : '-- Select framework --'}</option>
+      {/* ── STANDARDS (Sprint 2L) ───────────────────────────────────────── */}
+      {tab === 'standards' && (
+        <Stagger className="space-y-4">
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'أطر المعايير والمقاييس' : 'Standard frameworks'}
+                subtitle={isAr ? 'أضف الأطر المرجعية التي ترغب في قياس الامتثال لها، ولا تُضاف معايير ISO تلقائيًا' : 'Add reference frameworks to track alignment — ISO controls are not auto-seeded'}
+                icon={<Library className="size-4" />}
+                action={<Button size="sm" variant={showFwForm ? 'secondary' : 'primary'} icon={showFwForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowFwForm(v => !v); }}>
+                  {showFwForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'إضافة إطار' : 'Add framework')}
+                </Button>}
+              />
+              {showFwForm && (
+                <InlineForm draft={fwDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'الرمز' : 'Code'} required>
+                      <Input dir="ltr" value={fwForm.code} onChange={e => setFwForm(f => ({ ...f, code: e.target.value }))} placeholder="ISO-21500, PMBOK-7, ..." />
+                    </Field>
+                    <Field label={isAr ? 'الإصدار' : 'Version'}>
+                      <Input dir="ltr" value={fwForm.version ?? ''} onChange={e => setFwForm(f => ({ ...f, version: e.target.value }))} placeholder="2021, v7, ..." />
+                    </Field>
+                    <Field label={isAr ? 'الاسم الكامل' : 'Full name'} required className="sm:col-span-2">
+                      <Input value={fwForm.name} onChange={e => setFwForm(f => ({ ...f, name: e.target.value }))} placeholder={isAr ? 'مثال: إدارة المشاريع وفق ISO 21500' : 'e.g. ISO 21500 Project Management'} />
+                    </Field>
+                    <Field label={isAr ? 'الوصف' : 'Description'} className="sm:col-span-2">
+                      <Input value={fwForm.description ?? ''} onChange={e => setFwForm(f => ({ ...f, description: e.target.value }))} placeholder={isAr ? 'وصف مختصر للإطار…' : 'Brief description…'} />
+                    </Field>
+                  </FormGrid>
+                  <SaveBar draft={fwDraft} onSave={handleCreateFramework} onCancel={() => setShowFwForm(false)} saving={savingFw} isAr={isAr} disabled={!fwForm.code.trim() || !fwForm.name.trim()} />
+                </InlineForm>
+              )}
+              {fwLoading ? <Skeleton className="h-32" /> : frameworks.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<Library className="size-6" />}
+                  title={isAr ? 'لم تُضف أطر معايير بعد' : 'No frameworks added yet'}
+                  body={isAr ? 'أضف الأطر التي تريد قياس التوافق معها.' : 'Add the standards you want to align with.'} />
+              ) : (
+                <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
                   {frameworks.map(fw => (
-                    <option key={fw.id} value={fw.id}>{fw.code} - {fw.name}</option>
-                  ))}
-                  <AddNewOption isAr={isAr} label={isAr ? 'إضافة إطار مرجعي جديد…' : 'Add new framework…'} />
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'حالة التوافق' : 'Alignment Status'}</label>
-                <select style={inp} value={alForm.alignmentStatus ?? 'not_assessed'}
-                  onChange={e => setAlForm(f => ({ ...f, alignmentStatus: e.target.value as StandardAlignment['alignmentStatus'] }))}>
-                  {[['not_assessed','لم يقيم','Not Assessed'],['aligned','متوافق','Aligned'],['partially_aligned','متوافق جزئياً','Partially Aligned'],['not_aligned','غير متوافق','Not Aligned'],['not_applicable','لا ينطبق','Not Applicable']].map(([v,ar,en]) => (
-                    <option key={v} value={v}>{isAr ? ar : en}</option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'رمز البند / المجال' : 'Control Code / Domain'}</label>
-                <input style={inp} value={alForm.controlId ?? ''}
-                  onChange={e => setAlForm(f => ({ ...f, controlId: e.target.value }))}
-                  placeholder={isAr ? 'مثال: 4.3.1 أو ادارة الجاهزية' : 'e.g. 4.3.1 or Readiness Management'} />
-              </div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'المبرر / الملاحظة' : 'Rationale / Note'}</label>
-                <input style={inp} value={alForm.rationale ?? ''}
-                  onChange={e => setAlForm(f => ({ ...f, rationale: e.target.value }))}
-                  placeholder={isAr ? 'كيف يتوافق هذا مع المعيار؟' : 'How does this align with the standard?'} />
-              </div>
-            </div>
-            <FormActions
-              draft={alDraft}
-              onSave={handleCreateAlignment}
-              onCancel={() => setShowAlForm(false)}
-              saving={savingAl}
-              isAr={isAr}
-              disabled={!alForm.frameworkId}
-            />
-          </InlineFormCard>
-        )}
-
-        {quickFw && (
-          <QuickCreateModal
-            title={isAr ? 'إطار مرجعي جديد' : 'New framework'}
-            subtitle={isAr ? 'يمكنك إكمال وصفه وإصداره لاحقاً من قسم الأطر' : 'Add its description and version later from the frameworks section'}
-            saving={quickFwSaving}
-            error={quickFwError}
-            onClose={() => setQuickFw(false)}
-            onSubmit={async () => {
-              if (!quickFwForm.code.trim() || !quickFwForm.name.trim()) {
-                setQuickFwError(isAr ? 'الرمز والاسم مطلوبان' : 'Code and name are required'); return;
-              }
-              if (!profile?.orgId || !user?.uid) return;
-              setQuickFwSaving(true); setQuickFwError('');
-              try {
-                const input: CreateFrameworkInput = { code: quickFwForm.code.trim(), name: quickFwForm.name.trim(), description: '', version: '', status: 'active' };
-                const id = await createStandardFramework(profile.orgId, user.uid, input);
-                setFrameworks(prev => [{ id, orgId: profile.orgId, code: input.code, name: input.name, description: input.description, version: input.version, status: 'active', createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid }, ...prev]);
-                setAlForm(f => ({ ...f, frameworkId: id }));
-                setQuickFw(false);
-              } catch {
-                setQuickFwError(isAr ? 'فشل الحفظ، حاول مرة أخرى' : 'Save failed, please retry');
-              } finally { setQuickFwSaving(false); }
-            }}
-          >
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 10 }}>
-              <div>
-                <label style={lbl}>{isAr ? 'الرمز *' : 'Code *'}</label>
-                <input style={inp} dir="ltr" value={quickFwForm.code} placeholder="ISO 21500"
-                  onChange={e => setQuickFwForm(f => ({ ...f, code: e.target.value }))} />
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'الاسم *' : 'Name *'}</label>
-                <input style={inp} value={quickFwForm.name}
-                  onChange={e => setQuickFwForm(f => ({ ...f, name: e.target.value }))} />
-              </div>
-            </div>
-          </QuickCreateModal>
-        )}
-
-        {alignments.length === 0 ? (
-          <EmptyRow icon='al' label={isAr ? 'لا توجد روابط توافق مسجلة بعد' : 'No alignment records yet'} />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {alignments.map(al => {
-              const AL_STATUS: Record<string, { ar: string; en: string; color: string; bg: string }> = {
-                not_assessed:       { ar: 'لم يقيم',      en: 'Not Assessed',       color: '#6b7280', bg: '#f3f4f6' },
-                aligned:            { ar: 'متوافق',        en: 'Aligned',            color: '#059669', bg: '#d1fae5' },
-                partially_aligned:  { ar: 'جزئياً',       en: 'Partially Aligned',  color: '#d97706', bg: '#fef3c7' },
-                not_aligned:        { ar: 'غير متوافق',   en: 'Not Aligned',        color: '#dc2626', bg: '#fee2e2' },
-                not_applicable:     { ar: 'لا ينطبق',      en: 'N/A',                color: '#94a3b8', bg: '#f1f5f9' },
-              };
-              const fw  = frameworks.find(f => f.id === al.frameworkId);
-              const sc  = AL_STATUS[al.alignmentStatus ?? 'not_assessed'] ?? AL_STATUS.not_assessed;
-              return (
-                <div key={al.id} style={{ background: 'var(--color-bg-card)', border: `1px solid ${sc.color}30`, borderRadius: 10, padding: '10px 14px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {fw && <span style={{ fontSize: 11, fontWeight: 700, color: '#0f1f3d', background: '#f1f5f9', padding: '1px 7px', borderRadius: 99 }}>{fw.code}</span>}
-                      {al.controlId && <span style={{ fontSize: 11, color: '#64748b' }}>{al.controlId}</span>}
-                      <span style={{ fontSize: 10, fontWeight: 700, color: sc.color, background: sc.bg, padding: '2px 8px', borderRadius: 99 }}>{isAr ? sc.ar : sc.en}</span>
+                    <div key={fw.id} className="rounded-inner border border-line bg-surface-2 p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <Chip tone="dark" size="xs"><span className="num">{fw.code}</span></Chip>
+                        <StatusChip map={FW_STATUS} value={fw.status} lang={lang} size="xs" />
+                      </div>
+                      <div className="font-semibold text-[13.5px] mt-2.5">{fw.name}</div>
+                      {fw.version && <div className="text-[11.5px] text-ink-3 num mt-0.5">v{fw.version}</div>}
+                      {fw.description && <p className="text-[12px] text-ink-3 mt-2 line-clamp-2">{fw.description}</p>}
+                      <div className="text-[11.5px] text-ink-3 mt-3 num">
+                        {alignments.filter(a => a.frameworkId === fw.id).length} {isAr ? 'رابط توافق' : 'alignments'}
+                      </div>
                     </div>
-                    {al.rationale && <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>{al.rationale}</div>}
-                  </div>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-        )}
+              )}
+            </Card>
+          </Rise>
 
-        {/* ----------------------------------------------------------------
-            MODAL: Create Decision Right
-        ---------------------------------------------------------------- */}
+          <Rise>
+            <Card>
+              <CardHead
+                title={isAr ? 'ربط التوافق مع المعايير' : 'Standard alignments'}
+                subtitle={isAr ? 'سجل كيفية توافق أنشطة الحوكمة مع الإطار المرجعي، وهو تقييم ذاتي للمتابعة فقط' : 'Record how governance activities relate to standards — advisory self-assessment only'}
+                icon={<Link2 className="size-4" />}
+                action={<Button size="sm" variant={showAlForm ? 'secondary' : 'primary'} icon={showAlForm ? undefined : <Plus className="size-3.5" />} onClick={() => { setShowAlForm(v => !v); }}>
+                  {showAlForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'إضافة ربط' : 'Add alignment')}
+                </Button>}
+              />
+              {showAlForm && (
+                <InlineForm draft={alDraft}>
+                  <FormGrid>
+                    <Field label={isAr ? 'الإطار المرجعي' : 'Framework'}>
+                      <Select value={alForm.frameworkId}
+                        onChange={e => {
+                          if (e.target.value === ADD_NEW) { setQuickFwForm({ code: '', name: '' }); setQuickFwError(''); setQuickFw(true); return; }
+                          setAlForm(f => ({ ...f, frameworkId: e.target.value }));
+                        }}>
+                        <option value="">{isAr ? '— اختر إطارًا —' : '— Select framework —'}</option>
+                        {frameworks.map(fw => <option key={fw.id} value={fw.id}>{fw.code} - {fw.name}</option>)}
+                        <AddNewOption isAr={isAr} label={isAr ? 'إضافة إطار مرجعي جديد…' : 'Add new framework…'} />
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'حالة التوافق' : 'Alignment status'}>
+                      <Select value={alForm.alignmentStatus ?? 'not_assessed'} onChange={e => setAlForm(f => ({ ...f, alignmentStatus: e.target.value as StandardAlignment['alignmentStatus'] }))}>
+                        {Object.entries(AL_STATUS).map(([v, s]) => <option key={v} value={v}>{s[lang]}</option>)}
+                      </Select>
+                    </Field>
+                    <Field label={isAr ? 'رمز البند / المجال' : 'Control code / domain'} className="sm:col-span-2">
+                      <Input value={alForm.controlId ?? ''} onChange={e => setAlForm(f => ({ ...f, controlId: e.target.value }))} placeholder={isAr ? 'مثال: 4.3.1 أو إدارة الجاهزية' : 'e.g. 4.3.1 or Readiness Management'} />
+                    </Field>
+                    <Field label={isAr ? 'المبرر / الملاحظة' : 'Rationale / note'} className="sm:col-span-2">
+                      <Input value={alForm.rationale ?? ''} onChange={e => setAlForm(f => ({ ...f, rationale: e.target.value }))} placeholder={isAr ? 'كيف يتوافق هذا مع المعيار؟' : 'How does this align with the standard?'} />
+                    </Field>
+                  </FormGrid>
+                  <SaveBar draft={alDraft} onSave={handleCreateAlignment} onCancel={() => setShowAlForm(false)} saving={savingAl} isAr={isAr} disabled={!alForm.frameworkId} />
+                </InlineForm>
+              )}
+              {alignments.length === 0 ? (
+                <EmptyState lang={lang} compact icon={<Link2 className="size-6" />} title={isAr ? 'لا توجد روابط توافق مسجلة بعد' : 'No alignment records yet'} />
+              ) : (
+                <DataTable lang={lang} rows={alignments} rowKey={a => a.id} exportName="standard-alignments" columns={[
+                  { key: 'fw', header: isAr ? 'الإطار' : 'Framework', sort: a => frameworks.find(f => f.id === a.frameworkId)?.code ?? '', cell: a => { const fw = frameworks.find(f => f.id === a.frameworkId); return fw ? <Chip tone="dark" size="xs"><span className="num">{fw.code}</span></Chip> : <span className="text-ink-3">—</span>; } },
+                  { key: 'control', header: isAr ? 'البند' : 'Control', sort: a => a.controlId ?? '', cell: a => <span className="text-ink-2">{a.controlId || '—'}</span> },
+                  { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: a => a.alignmentStatus ?? 'not_assessed', cell: a => <StatusChip map={AL_STATUS} value={a.alignmentStatus ?? 'not_assessed'} lang={lang} size="xs" /> },
+                  { key: 'why', header: isAr ? 'المبرر' : 'Rationale', hideBelow: 'md', cell: a => <span className="text-ink-2 text-[12.5px] line-clamp-2">{a.rationale || '—'}</span> },
+                ] satisfies Column<StandardAlignment>[]} />
+              )}
+            </Card>
+          </Rise>
+        </Stagger>
+      )}
 
-        {showRightForm && (
-          <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,31,61,.5)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-            <div dir={dir} style={{ background: '#fff', borderRadius: 16, padding: 28, width: '100%', maxWidth: 540, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(15,31,61,.25)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0f1f3d' }}>
-                  {isAr ? 'اضافة صلاحية قرار حوكمي' : 'Add Governance Decision Right'}
-                </h2>
-                <button onClick={() => setShowRightForm(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#94a3b8' }}>X</button>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div>
-                    <label style={lbl}>{isAr ? 'النطاق' : 'Scope'}</label>
-                    <select style={inp} value={rightForm.scope} onChange={e => setRightForm(f => ({ ...f, scope: e.target.value as GovernanceDecisionRight['scope'] }))}>
-                      {SCOPE_OPTIONS.map(s => <option key={s} value={s}>{isAr ? SCOPE_CFG[s].ar : s}</option>)}
-                    </select>
-                  </div>
-                  <div>
-                    <label style={lbl}>{isAr ? 'نوع القرار' : 'Decision Type'}</label>
-                    <select style={inp} value={rightForm.decisionType} onChange={e => setRightForm(f => ({ ...f, decisionType: e.target.value as GovernanceDecisionRight['decisionType'] }))}>
-                      {DTYPE_OPTIONS.map(d => <option key={d} value={d}>{isAr ? DTYPE_CFG[d].ar : d}</option>)}
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label style={lbl}>{isAr ? 'مستوى الصلاحية' : 'Authority Level'}</label>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {AUTH_OPTIONS.map(al => {
-                      const selected = rightForm.authorityLevel === al;
-                      const cfg = AUTH_CFG[al];
-                      return (
-                        <button key={al} type="button" onClick={() => setRightForm(f => ({ ...f, authorityLevel: al }))}
-                          style={{ padding: '5px 12px', fontSize: 11, borderRadius: 20, cursor: 'pointer', border: `1.5px solid ${selected ? cfg.color : '#e2e8f0'}`, background: selected ? cfg.bg : '#fff', color: selected ? cfg.color : '#64748b', fontWeight: selected ? 700 : 400 }}>
-                          {isAr ? cfg.ar : al}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div>
-                  <label style={lbl}>{isAr ? 'اسم الدور' : 'Role Name'}</label>
-                  <input style={inp} value={rightForm.roleName ?? ''} onChange={e => setRightForm(f => ({ ...f, roleName: e.target.value }))}
-                    placeholder={isAr ? 'مثال: مدير PMO' : 'e.g. PMO Director'} />
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                  <div>
-                    <label style={lbl}>{isAr ? 'رمز اللجنة' : 'Committee ID'}</label>
-                    <input style={inp} value={rightForm.committeeId ?? ''} onChange={e => setRightForm(f => ({ ...f, committeeId: e.target.value }))} placeholder="CMT-001" />
-                  </div>
-                  <div>
-                    <label style={lbl}>{isAr ? 'رمز الجهة' : 'Entity ID'}</label>
-                    <input style={inp} value={rightForm.entityId ?? ''} onChange={e => setRightForm(f => ({ ...f, entityId: e.target.value }))} placeholder="ENT-001" />
-                  </div>
-                </div>
-                <div>
-                  <label style={lbl}>{isAr ? 'ملاحظات' : 'Notes'}</label>
-                  <textarea style={{ ...inp, height: 60, resize: 'vertical' }} value={rightForm.notes ?? ''} onChange={e => setRightForm(f => ({ ...f, notes: e.target.value }))} placeholder={isAr ? 'ملاحظات اضافية...' : 'Additional notes...'} />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <input type="checkbox" id="isActive" checked={rightForm.isActive !== false} onChange={e => setRightForm(f => ({ ...f, isActive: e.target.checked }))} style={{ width: 16, height: 16, cursor: 'pointer' }} />
-                  <label htmlFor="isActive" style={{ fontSize: 13, color: '#374151', cursor: 'pointer' }}>{isAr ? 'الصلاحية نشطة' : 'Right is active'}</label>
-                </div>
-                {rightFormErr && <div style={{ padding: '8px 12px', background: '#fee2e2', borderRadius: 8, fontSize: 12, color: '#dc2626' }}>{rightFormErr}</div>}
-              </div>
-              <DraftNotice draft={rightDraft} style={{ marginTop: 14 }} />
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-                <SaveDraftButton draft={rightDraft} />
-                <button onClick={() => setShowRightForm(false)} style={btnSec}>{isAr ? 'الغاء' : 'Cancel'}</button>
-                <button onClick={handleCreateRight} disabled={savingRight} style={btnPri}>{savingRight ? '...' : (isAr ? 'حفظ' : 'Save')}</button>
-              </div>
+      {quickFw && (
+        <QuickCreateModal
+          title={isAr ? 'إطار مرجعي جديد' : 'New framework'}
+          subtitle={isAr ? 'يمكنك إكمال وصفه وإصداره لاحقًا من قسم الأطر' : 'Add its description and version later from the frameworks section'}
+          saving={quickFwSaving}
+          error={quickFwError}
+          onClose={() => setQuickFw(false)}
+          onSubmit={async () => {
+            if (!quickFwForm.code.trim() || !quickFwForm.name.trim()) {
+              setQuickFwError(isAr ? 'الرمز والاسم مطلوبان' : 'Code and name are required'); return;
+            }
+            if (!profile?.orgId || !user?.uid) return;
+            setQuickFwSaving(true); setQuickFwError('');
+            try {
+              const input: CreateFrameworkInput = { code: quickFwForm.code.trim(), name: quickFwForm.name.trim(), description: '', version: '', status: 'active' };
+              const id = await createStandardFramework(profile.orgId, user.uid, input);
+              setFrameworks(prev => [{ id, orgId: profile.orgId, code: input.code, name: input.name, description: input.description, version: input.version, status: 'active', createdAt: new Date(), updatedAt: new Date(), createdBy: user.uid, updatedBy: user.uid }, ...prev]);
+              setAlForm(f => ({ ...f, frameworkId: id }));
+              setQuickFw(false);
+            } catch {
+              setQuickFwError(isAr ? 'تعذّر الحفظ، يُرجى المحاولة مرة أخرى' : 'Save failed, please retry');
+            } finally { setQuickFwSaving(false); }
+          }}
+        >
+          <FormGrid className="sm:grid-cols-[1fr_2fr]">
+            <Field label={isAr ? 'الرمز' : 'Code'} required>
+              <Input dir="ltr" value={quickFwForm.code} placeholder="ISO 21500" onChange={e => setQuickFwForm(f => ({ ...f, code: e.target.value }))} />
+            </Field>
+            <Field label={isAr ? 'الاسم' : 'Name'} required>
+              <Input value={quickFwForm.name} onChange={e => setQuickFwForm(f => ({ ...f, name: e.target.value }))} />
+            </Field>
+          </FormGrid>
+        </QuickCreateModal>
+      )}
+
+      {/* ── MODAL: create decision right ─────────────────────────────────── */}
+      <Modal
+        open={showRightForm}
+        onOpenChange={v => { if (!v) setShowRightForm(false); }}
+        title={isAr ? 'إضافة صلاحية قرار حوكمي' : 'Add governance decision right'}
+        footer={<>
+          <SaveDraftButton draft={rightDraft} />
+          <div className="flex-1" />
+          <Button variant="secondary" onClick={() => setShowRightForm(false)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          <Button onClick={handleCreateRight} loading={savingRight}>{isAr ? 'حفظ' : 'Save'}</Button>
+        </>}
+      >
+        <DraftNotice draft={rightDraft} />
+        <div className="space-y-4">
+          <FormGrid>
+            <Field label={isAr ? 'النطاق' : 'Scope'}>
+              <Select value={rightForm.scope} onChange={e => setRightForm(f => ({ ...f, scope: e.target.value as GovernanceDecisionRight['scope'] }))}>
+                {SCOPE_OPTIONS.map(s => <option key={s} value={s}>{SCOPE_MAP[s][lang]}</option>)}
+              </Select>
+            </Field>
+            <Field label={isAr ? 'نوع القرار' : 'Decision type'}>
+              <Select value={rightForm.decisionType} onChange={e => setRightForm(f => ({ ...f, decisionType: e.target.value as GovernanceDecisionRight['decisionType'] }))}>
+                {DTYPE_OPTIONS.map(d => <option key={d} value={d}>{DTYPE_MAP[d][lang]}</option>)}
+              </Select>
+            </Field>
+          </FormGrid>
+          <Field label={isAr ? 'مستوى الصلاحية' : 'Authority level'}>
+            <div className="flex flex-wrap gap-1.5">
+              {AUTH_OPTIONS.map(al => (
+                <ChoicePill key={al} on={rightForm.authorityLevel === al} tone={AUTH_MAP[al].tone} onClick={() => setRightForm(f => ({ ...f, authorityLevel: al }))}>
+                  {AUTH_MAP[al][lang]}
+                </ChoicePill>
+              ))}
             </div>
-          </div>
-        )}
-
-      </div>
+          </Field>
+          <Field label={isAr ? 'اسم الدور' : 'Role name'}>
+            <Input value={rightForm.roleName ?? ''} onChange={e => setRightForm(f => ({ ...f, roleName: e.target.value }))} placeholder={isAr ? 'مثال: مدير مكتب إدارة المشاريع' : 'e.g. PMO Director'} />
+          </Field>
+          <FormGrid>
+            <Field label={isAr ? 'رمز اللجنة' : 'Committee ID'}>
+              <Input dir="ltr" value={rightForm.committeeId ?? ''} onChange={e => setRightForm(f => ({ ...f, committeeId: e.target.value }))} placeholder="CMT-001" />
+            </Field>
+            <Field label={isAr ? 'رمز الجهة' : 'Entity ID'}>
+              <Input dir="ltr" value={rightForm.entityId ?? ''} onChange={e => setRightForm(f => ({ ...f, entityId: e.target.value }))} placeholder="ENT-001" />
+            </Field>
+          </FormGrid>
+          <Field label={isAr ? 'ملاحظات' : 'Notes'}>
+            <Textarea rows={2} value={rightForm.notes ?? ''} onChange={e => setRightForm(f => ({ ...f, notes: e.target.value }))} placeholder={isAr ? 'ملاحظات إضافية…' : 'Additional notes…'} />
+          </Field>
+          <Toggle checked={rightForm.isActive !== false} onChange={v => setRightForm(f => ({ ...f, isActive: v }))} label={isAr ? 'الصلاحية نشطة' : 'Right is active'} />
+          {rightFormErr && <Alert tone="bad">{rightFormErr}</Alert>}
+        </div>
+      </Modal>
     </AppShell>
   );
 }
 
 // ===========================================================================
-// Sub-components (shared layout helpers)
+// Local helpers
 // ===========================================================================
 
-function SectionHeader({ title, subtitle, onAdd, addLabel }: {
-  title: string; subtitle: string; onAdd: () => void; addLabel: string;
-}) {
+/** Inline create form shown at the top of a section card */
+function InlineForm({ children, draft }: { children: React.ReactNode; draft?: FormDraft }) {
   return (
-    <div style={{ marginTop: 8, borderTop: '2px solid var(--color-border)', paddingTop: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: 'var(--color-navy)' }}>{title}</h2>
-          <p style={{ margin: '3px 0 0', fontSize: 12, color: '#64748b' }}>{subtitle}</p>
-        </div>
-        <button onClick={onAdd} style={{ padding: '8px 16px', fontSize: 12, fontWeight: 600, background: 'var(--color-navy)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-          + {addLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function InlineFormCard({ children, draft }: { children: React.ReactNode; draft?: FormDraft }) {
-  return (
-    <div style={{ background: '#f8faff', border: '1px solid #c7d2fe', borderRadius: 12, padding: 18, marginBottom: 8 }}>
+    <div className="rounded-inner border border-brand/25 bg-brand-soft/40 p-4 sm:p-5 mb-5">
       {draft && <DraftNotice draft={draft} />}
       {children}
     </div>
   );
 }
 
-function FormActions({ onSave, onCancel, saving, isAr, disabled, draft }: {
+function SaveBar({ onSave, onCancel, saving, isAr, disabled, draft }: {
   onSave: () => void; onCancel: () => void; saving: boolean; isAr: boolean; disabled?: boolean; draft?: FormDraft;
 }) {
   return (
-    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+    <div className="flex flex-wrap items-center gap-2 pt-4 mt-4 border-t border-line">
       {draft && <SaveDraftButton draft={draft} />}
-      <button onClick={onCancel} style={btnSec}>{isAr ? 'الغاء' : 'Cancel'}</button>
-      <button onClick={onSave} disabled={saving || disabled} style={{ ...btnPri, opacity: disabled ? 0.5 : 1 }}>
-        {saving ? '...' : (isAr ? 'حفظ' : 'Save')}
-      </button>
+      <div className="flex-1" />
+      <Button variant="secondary" size="sm" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+      <Button size="sm" onClick={onSave} loading={saving} disabled={disabled}>{isAr ? 'حفظ' : 'Save'}</Button>
     </div>
   );
 }
 
-function LoadingRow({ isAr }: { isAr: boolean }) {
+/** Pill used as a single-choice option (RACI type, authority level) */
+function ChoicePill({ on, tone, onClick, children }: { on: boolean; tone: Tone; onClick: () => void; children: React.ReactNode }) {
   return (
-    <div style={{ textAlign: 'center', padding: '24px', color: '#94a3b8', fontSize: 13 }}>
-      {isAr ? 'جار التحميل...' : 'Loading...'}
-    </div>
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={cn('inline-flex items-center gap-1 h-8 px-3 rounded-full text-[12px] border transition-colors',
+        on ? cn(TONE_TILE[tone], 'border-current font-semibold') : 'border-line-strong bg-surface text-ink-3 hover:text-ink hover:border-ink-3')}>
+      {children}
+    </button>
   );
 }
-
-function ErrorRow({ message }: { message: string }) {
-  return (
-    <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', borderRadius: 10, padding: '12px 16px', color: '#991b1b', fontSize: 13 }}>
-      {message}
-    </div>
-  );
-}
-
-function EmptyRow({ label }: { icon: string; label: string }) {
-  return (
-    <div style={{ textAlign: 'center', padding: '28px 20px', background: 'var(--color-bg-card)', border: '1px dashed var(--color-border)', borderRadius: 12, color: '#94a3b8', fontSize: 13 }}>
-      {label}
-    </div>
-  );
-}
-
-// ===========================================================================
-// Shared style constants
-// ===========================================================================
-
-const lbl: React.CSSProperties = {
-  display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 5,
-};
-
-const inp: React.CSSProperties = {
-  width: '100%', padding: '8px 11px', fontSize: 13,
-  border: '1px solid #e2e8f4', borderRadius: 7,
-  background: '#fff', color: '#0f1f3d', outline: 'none',
-  boxSizing: 'border-box', fontFamily: 'inherit',
-};
-
-const btnPri: React.CSSProperties = {
-  padding: '9px 24px', fontSize: 13, fontWeight: 700,
-  background: '#0f1f3d', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};
-
-const btnSec: React.CSSProperties = {
-  padding: '9px 20px', fontSize: 13,
-  background: 'transparent', color: '#4a5673',
-  border: '1px solid #e2e8f4', borderRadius: 8, cursor: 'pointer',
-};

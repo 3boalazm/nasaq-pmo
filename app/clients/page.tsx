@@ -1,70 +1,71 @@
 'use client';
 
+/**
+ * Clients — UI v2. Refs 11/13 (client cards with health), 4 (filter bar),
+ * 17 (KPI row), 7 (table). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  Plus, Building2, LayoutGrid, LayoutList, HeartPulse, Activity, TriangleAlert, AlertOctagon, Users2,
+  FolderKanban, Target, ShieldAlert, Gavel, Save,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { getClients, createClient, type CreateClientInput } from '@/lib/services/clientService';
 import type { Client, ClientSector, ClientType, ClientStatus, RAGStatus } from '@/lib/types';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from '@/components/shell/Shell';
 import { validateClient } from '@/lib/validation/forms';
 import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import {
+  PageHeader, Button, PillTabs, FilterBar, SelectPill, DataTable, StatusChip, Chip, Card, Stagger, Rise, CornerArrow,
+  KpiCard, EmptyState, ErrorState, PageSkeleton, Modal, Field, FormGrid, Input, Select, Textarea, Alert,
+  CLIENT_STATUS, RAG, tx, fmtDate, fmtNum, cn, motion, type Column, type Lang, type StatusMeta,
+} from '@/components/nq';
 
-// ─── Filter option definitions ───────────────────────────────────────────────
+const PAGE_TITLE = { ar: 'العملاء', en: 'Clients' };
+
+// ─── Option lists ────────────────────────────────────────────────────────────
 
 const SECTOR_OPTIONS: { value: ClientSector | 'all'; ar: string; en: string }[] = [
-  { value: 'all',            ar: 'كل القطاعات',     en: 'All Sectors' },
-  { value: 'government',     ar: 'حكومي',            en: 'Government' },
-  { value: 'semi_government',ar: 'شبه حكومي',        en: 'Semi-Gov' },
-  { value: 'healthcare',     ar: 'الرعاية الصحية',   en: 'Healthcare' },
-  { value: 'education',      ar: 'التعليم',           en: 'Education' },
-  { value: 'private',        ar: 'خاص',              en: 'Private' },
-  { value: 'technology',     ar: 'التقنية',           en: 'Technology' },
-  { value: 'energy',         ar: 'الطاقة',            en: 'Energy' },
-  { value: 'finance',        ar: 'المالية',           en: 'Finance' },
-  { value: 'infrastructure', ar: 'البنية التحتية',    en: 'Infrastructure' },
-  { value: 'other',          ar: 'أخرى',              en: 'Other' },
-];
-
-const STATUS_OPTIONS: { value: ClientStatus | 'all'; ar: string; en: string }[] = [
-  { value: 'all',      ar: 'كل الحالات', en: 'All Statuses' },
-  { value: 'active',   ar: 'نشط',        en: 'Active' },
-  { value: 'draft',    ar: 'مسودة',      en: 'Draft' },
-  { value: 'on_hold',  ar: 'موقوف',      en: 'On Hold' },
-  { value: 'archived', ar: 'مؤرشف',     en: 'Archived' },
-];
-
-const HEALTH_OPTIONS: { value: RAGStatus | 'all'; ar: string; en: string; dot: string }[] = [
-  { value: 'all',   ar: 'كل الحالات',  en: 'All Health',  dot: '⚪' },
-  { value: 'green', ar: 'جيد',         en: 'Good',        dot: '🟢' },
-  { value: 'amber', ar: 'يحتاج انتباهاً', en: 'At Risk',  dot: '🟡' },
-  { value: 'red',   ar: 'حرج',         en: 'Critical',    dot: '🔴' },
+  { value: 'all',             ar: 'جميع القطاعات',  en: 'All sectors' },
+  { value: 'government',      ar: 'حكومي',          en: 'Government' },
+  { value: 'semi_government', ar: 'شبه حكومي',      en: 'Semi-government' },
+  { value: 'healthcare',      ar: 'الرعاية الصحية', en: 'Healthcare' },
+  { value: 'education',       ar: 'التعليم',        en: 'Education' },
+  { value: 'private',         ar: 'خاص',            en: 'Private' },
+  { value: 'technology',      ar: 'التقنية',        en: 'Technology' },
+  { value: 'energy',          ar: 'الطاقة',         en: 'Energy' },
+  { value: 'finance',         ar: 'المالية',        en: 'Finance' },
+  { value: 'infrastructure',  ar: 'البنية التحتية', en: 'Infrastructure' },
+  { value: 'other',           ar: 'أخرى',           en: 'Other' },
 ];
 
 const CLIENT_TYPES: { value: ClientType; ar: string; en: string }[] = [
   { value: 'government',      ar: 'حكومي',           en: 'Government' },
-  { value: 'semi_gov',        ar: 'شبه حكومي',       en: 'Semi-Government' },
-  { value: 'semi_government', ar: 'شبه حكومي',       en: 'Semi-Government' },
+  { value: 'semi_gov',        ar: 'شبه حكومي',       en: 'Semi-government' },
+  { value: 'semi_government', ar: 'شبه حكومي',       en: 'Semi-government' },
   { value: 'private',         ar: 'خاص',             en: 'Private' },
   { value: 'internal',        ar: 'داخلي',           en: 'Internal' },
-  { value: 'ngo',             ar: 'منظمة غير ربحية', en: 'NGO' },
+  { value: 'ngo',             ar: 'منظمة غير ربحية', en: 'Non-profit' },
   { value: 'other',           ar: 'أخرى',            en: 'Other' },
 ];
 
-const TYPE_COLORS: Record<string, string> = {
-  government: '#1e40af', semi_gov: '#6d28d9', semi_government: '#6d28d9',
-  private: '#0f766e', internal: '#0369a1', ngo: '#b45309', other: '#475569',
+/** Relationship health uses the shared RAG tones with relationship wording */
+const HEALTH: Record<string, StatusMeta> = {
+  green: { ...RAG.green, ar: 'علاقة جيدة', en: 'Healthy' },
+  amber: { ...RAG.amber, ar: 'تحتاج إلى انتباه', en: 'Needs attention' },
+  red:   { ...RAG.red, ar: 'علاقة حرجة', en: 'Critical' },
 };
 
-const RAG_META: Record<RAGStatus, { bg: string; color: string; ar: string; en: string; dot: string }> = {
-  green: { bg: '#dcfce7', color: '#15803d', ar: 'جيد',  en: 'Good',     dot: '🟢' },
-  amber: { bg: '#fef3c7', color: '#92400e', ar: 'متوسط', en: 'At Risk',  dot: '🟡' },
-  red:   { bg: '#fee2e2', color: '#dc2626', ar: 'حرج',  en: 'Critical', dot: '🔴' },
+const EMPTY_FORM: CreateClientInput = {
+  name: { ar: '', en: '' }, type: 'government', sector: 'other',
+  status: 'draft', relationshipHealth: 'green',
+  strategicPriorities: [], painPoints: [], successCriteria: [],
 };
-
-// ─── Page state type ──────────────────────────────────────────────────────────
 
 type PageState =
   | { status: 'loading' }
@@ -72,55 +73,37 @@ type PageState =
   | { status: 'error'; message: string }
   | { status: 'data'; items: Client[] };
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+type View = 'cards' | 'table';
 
-function clientName(c: Client, isAr: boolean): string {
-  if (typeof c.name === 'string') return c.name;
-  return isAr ? c.name.ar : c.name.en;
-}
-
-function clientNameSub(c: Client, isAr: boolean): string {
+function clientNameSub(c: Client, lang: Lang): string {
   if (typeof c.name === 'string') return '';
-  return isAr ? c.name.en : c.name.ar;
+  return lang === 'ar' ? c.name.en : c.name.ar;
+}
+function sectorLabel(sector: string, lang: Lang): string {
+  return SECTOR_OPTIONS.find(s => s.value === sector)?.[lang] ?? sector;
+}
+function typeLabel(type: string, lang: Lang): string {
+  return CLIENT_TYPES.find(t => t.value === type)?.[lang] ?? type;
 }
 
-function formatDate(d: Date | undefined, isAr: boolean): string {
-  if (!d) return '—';
-  const date = d instanceof Date ? d : new Date(d);
-  return date.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', {
-    day: 'numeric', month: 'short', year: 'numeric',
-  });
-}
-
-function sectorLabel(sector: string, isAr: boolean): string {
-  return SECTOR_OPTIONS.find(s => s.value === sector)?.[isAr ? 'ar' : 'en'] ?? sector;
-}
-
-function typeLabel(type: string, isAr: boolean): string {
-  return CLIENT_TYPES.find(t => t.value === type)?.[isAr ? 'ar' : 'en'] ?? type;
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function ClientsPage() {
   const { user, profile, isLoading, locale } = useAuth();
   const router = useRouter();
-  const isAr = locale === 'ar';
-  const dir  = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
 
   const [state,        setState]        = useState<PageState>({ status: 'loading' });
   const [search,       setSearch]       = useState('');
   const [sectorFilter, setSectorFilter] = useState<ClientSector | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<ClientStatus | 'all'>('all');
   const [healthFilter, setHealthFilter] = useState<RAGStatus | 'all'>('all');
+  const [view,         setView]         = useState<View>('cards');
   const [showCreate,   setShowCreate]   = useState(false);
   const [saving,       setSaving]       = useState(false);
-  const [form,         setForm]         = useState<CreateClientInput>({
-    name: { ar: '', en: '' }, type: 'government', sector: 'other',
-    status: 'draft', relationshipHealth: 'green',
-    strategicPriorities: [], painPoints: [], successCriteria: [],
-  });
-  const [formError, setFormError] = useState('');
+  const [form,         setForm]         = useState<CreateClientInput>(EMPTY_FORM);
+  const [formError,    setFormError]    = useState('');
 
   const draft = useFormDraft<CreateClientInput>({
     formKey:   'client:new',
@@ -130,20 +113,18 @@ export default function ClientsPage() {
     onFound:   () => setShowCreate(true),
   });
 
-  // ── Load ─────────────────────────────────────────────────────────────────
-
   useEffect(() => {
     if (isLoading) return;
     if (!user || !profile) return;
     loadClients();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, profile, isLoading]);
 
   async function loadClients() {
-    // Guard: no orgId → show clear message, not crash
     if (!profile?.orgId) {
       setState({ status: 'error', message: isAr
-        ? 'تعذّر تحميل البيانات — لم يُعثر على معرّف المؤسسة'
-        : 'Unable to load — organisation ID is missing. Contact your admin.' });
+        ? 'تعذّر تحميل البيانات: لم يُعثر على معرّف المؤسسة. يُرجى التواصل مع مدير النظام.'
+        : 'Unable to load: the organisation ID is missing. Contact your admin.' });
       return;
     }
     setState({ status: 'loading' });
@@ -152,17 +133,15 @@ export default function ClientsPage() {
       setState(items.length === 0 ? { status: 'empty' } : { status: 'data', items });
     } catch (e) {
       setState({ status: 'error', message: isAr
-        ? 'حدث خطأ أثناء تحميل العملاء'
+        ? 'حدث خطأ أثناء تحميل العملاء.'
         : `Failed to load clients: ${String(e)}` });
     }
   }
 
-  // ── Filtered list ─────────────────────────────────────────────────────────
-
   const filtered = state.status === 'data'
     ? state.items.filter(c => {
-        const q   = search.trim().toLowerCase();
-        const name = clientName(c, true) + ' ' + clientName(c, false);
+        const q    = search.trim().toLowerCase();
+        const name = tx(c.name, 'ar') + ' ' + tx(c.name, 'en');
         const matchSearch = !q || name.toLowerCase().includes(q);
         const matchSector = sectorFilter === 'all' || c.sector === sectorFilter;
         const matchStatus = statusFilter === 'all' || c.status === statusFilter;
@@ -170,8 +149,6 @@ export default function ClientsPage() {
         return matchSearch && matchSector && matchStatus && matchHealth;
       })
     : [];
-
-  // ── Create client ─────────────────────────────────────────────────────────
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -183,291 +160,195 @@ export default function ClientsPage() {
       const id = await createClient(profile!.orgId, user!.uid, form);
       void draft.clear();
       setShowCreate(false);
-      setForm({ name: { ar: '', en: '' }, type: 'government', sector: 'other',
-        status: 'draft', relationshipHealth: 'green',
-        strategicPriorities: [], painPoints: [], successCriteria: [] });
+      setForm(EMPTY_FORM);
       router.push(`/clients/${id}`);
     } catch {
-      setFormError(isAr ? 'فشل في الحفظ، حاول مرة أخرى' : 'Failed to save, please retry');
+      setFormError(isAr ? 'تعذّر الحفظ، يُرجى المحاولة مرة أخرى.' : 'Failed to save, please retry.');
     } finally {
       setSaving(false);
     }
   }
 
-  // ── Active filter count (for visual feedback) ─────────────────────────────
   const activeFilters = [
     sectorFilter !== 'all', statusFilter !== 'all', healthFilter !== 'all', !!search.trim(),
   ].filter(Boolean).length;
+  const clearFilters = () => { setSearch(''); setSectorFilter('all'); setStatusFilter('all'); setHealthFilter('all'); };
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  const openCreate = () => { setShowCreate(true); setFormError(''); };
 
-  if (isLoading) return <Spinner isAr={isAr} />;
+  const columns: Column<Client>[] = [
+    {
+      key: 'name', header: isAr ? 'العميل' : 'Client', sort: c => tx(c.name, lang),
+      cell: c => (
+        <div className="flex items-center gap-3 min-w-[220px]">
+          <ClientGlyph c={c} lang={lang} />
+          <div className="min-w-0">
+            <div className="font-medium truncate">{tx(c.name, lang)}</div>
+            {clientNameSub(c, lang) && <div className="text-[11.5px] text-ink-3 truncate">{clientNameSub(c, lang)}</div>}
+          </div>
+        </div>
+      ),
+    },
+    { key: 'type', header: isAr ? 'النوع' : 'Type', hideBelow: 'md', sort: c => typeLabel(c.type, lang), cell: c => <Chip size="xs">{typeLabel(c.type, lang)}</Chip> },
+    { key: 'sector', header: isAr ? 'القطاع' : 'Sector', hideBelow: 'lg', sort: c => sectorLabel(c.sector, lang), cell: c => <span className="text-ink-2">{sectorLabel(c.sector, lang)}</span> },
+    { key: 'projects', header: isAr ? 'المشاريع' : 'Projects', sort: c => c.activeProjectsCount ?? 0, cell: c => <span className="num">{fmtNum(c.activeProjectsCount ?? 0, lang)}</span> },
+    { key: 'risks', header: isAr ? 'المخاطر' : 'Risks', hideBelow: 'md', sort: c => c.openRisksCount ?? 0, cell: c => <span className={cn('num', (c.openRisksCount ?? 0) > 0 && 'text-bad font-medium')}>{fmtNum(c.openRisksCount ?? 0, lang)}</span> },
+    { key: 'health', header: isAr ? 'صحة العلاقة' : 'Health', sort: c => ({ red: 0, amber: 1, green: 2 } as Record<string, number>)[c.relationshipHealth ?? 'green'], cell: c => <StatusChip map={HEALTH} value={c.relationshipHealth ?? 'green'} lang={lang} size="xs" /> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: c => c.status, cell: c => <StatusChip map={CLIENT_STATUS} value={c.status} lang={lang} size="xs" /> },
+    { key: 'updated', header: isAr ? 'آخر تحديث' : 'Updated', hideBelow: 'lg', sort: c => new Date(c.updatedAt as unknown as string).getTime() || 0, cell: c => <span className="num text-[12.5px] text-ink-3">{fmtDate(c.updatedAt, lang)}</span> },
+  ];
+
+  const noMatches = (
+    <EmptyState lang={lang} compact title={isAr ? 'لا توجد نتائج مطابقة للفلاتر المحددة' : 'No clients match the selected filters'}
+      action={<Button variant="secondary" onClick={clearFilters}>{isAr ? 'مسح الفلاتر' : 'Clear filters'}</Button>} />
+  );
 
   return (
-    <AppShell pageTitle={{ ar: 'العملاء', en: 'Clients' }}>
-    <div dir={dir} style={{ padding: '28px 32px', maxWidth: 1200, margin: '0 auto' }}>
+    <AppShell pageTitle={PAGE_TITLE}>
+      <PageHeader
+        title={isAr ? 'العملاء' : 'Clients'}
+        subtitle={isAr ? 'ملفات العملاء: الأساس الذي تُبنى عليه الأهداف والمشاريع والتقارير.' : 'Client profiles: the foundation of every goal, project and report.'}
+        actions={<Button onClick={openCreate} icon={<Plus className="size-4" />}>{isAr ? 'عميل جديد' : 'New client'}</Button>}
+      />
 
-      {/* ─ Page header ─ */}
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--color-navy)' }}>
-            {isAr ? 'العملاء' : 'Clients'}
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            {isAr
-              ? 'ملفات العملاء — أساس كل هدف ومشروع وتقرير'
-              : 'Client profiles — the foundation of every goal, project, and report'}
-          </p>
-        </div>
-        <button
-          onClick={() => { setShowCreate(v => !v); setFormError(''); }}
-          style={btnPrimary}
-        >
-          {showCreate
-            ? (isAr ? '✕ إلغاء' : '✕ Cancel')
-            : (isAr ? '+ عميل جديد' : '+ New Client')}
-        </button>
-      </div>
+      {(isLoading || state.status === 'loading') && <PageSkeleton panels={1} />}
 
-      {/* ─ Create form ─ */}
-      {showCreate && (
-        <CreateForm
-          isAr={isAr} form={form} setForm={setForm}
-          error={formError} saving={saving} draft={draft}
-          onSubmit={handleCreate}
-          onCancel={() => { setShowCreate(false); setFormError(''); }}
-        />
+      {!isLoading && state.status === 'error' && <ErrorState lang={lang} message={state.message} onRetry={loadClients} />}
+
+      {!isLoading && state.status === 'empty' && (
+        <Card>
+          <EmptyState lang={lang} icon={<Building2 className="size-6" />}
+            title={isAr ? 'لم يُضَف أي عميل بعد' : 'No clients added yet'}
+            body={isAr ? 'ابدأ بإضافة أول عميل لربط الأهداف والمشاريع والتقارير به.' : 'Start by adding your first client to connect goals, projects and reports.'}
+            action={<Button onClick={() => setShowCreate(true)} icon={<Plus className="size-4" />}>{isAr ? 'إضافة أول عميل' : 'Add first client'}</Button>} />
+        </Card>
       )}
 
-      {/* ─ Search + Filters ─ */}
-      <div style={{
-        display: 'flex', gap: 10, marginBottom: 20,
-        flexWrap: 'wrap', alignItems: 'center',
-      }}>
-        {/* Search */}
-        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 180 }}>
-          <span style={{
-            position: 'absolute', [isAr ? 'right' : 'left']: 10, top: '50%',
-            transform: 'translateY(-50%)', color: '#94a3b8', fontSize: 14, pointerEvents: 'none',
-          }}>🔍</span>
-          <input
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={isAr ? 'بحث باسم العميل...' : 'Search clients...'}
-            style={{
-              ...inputSt, paddingInlineStart: 32,
-            }}
-          />
-        </div>
-
-        {/* Sector */}
-        <select
-          value={sectorFilter}
-          onChange={e => setSectorFilter(e.target.value as ClientSector | 'all')}
-          style={{ ...inputSt, minWidth: 130, flex: '0 0 auto' }}
-        >
-          {SECTOR_OPTIONS.map(s => (
-            <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>
-          ))}
-        </select>
-
-        {/* Status */}
-        <select
-          value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value as ClientStatus | 'all')}
-          style={{ ...inputSt, minWidth: 130, flex: '0 0 auto' }}
-        >
-          {STATUS_OPTIONS.map(s => (
-            <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>
-          ))}
-        </select>
-
-        {/* Relationship health */}
-        <select
-          value={healthFilter}
-          onChange={e => setHealthFilter(e.target.value as RAGStatus | 'all')}
-          style={{ ...inputSt, minWidth: 140, flex: '0 0 auto' }}
-        >
-          {HEALTH_OPTIONS.map(h => (
-            <option key={h.value} value={h.value}>{h.dot} {isAr ? h.ar : h.en}</option>
-          ))}
-        </select>
-
-        {/* Clear filters */}
-        {activeFilters > 0 && (
-          <button
-            onClick={() => {
-              setSearch(''); setSectorFilter('all');
-              setStatusFilter('all'); setHealthFilter('all');
-            }}
-            style={{
-              padding: '7px 12px', fontSize: 12, cursor: 'pointer',
-              background: 'transparent', color: '#64748b',
-              border: '1px solid var(--color-border)', borderRadius: 8,
-            }}
-          >
-            {isAr ? `مسح الفلاتر (${activeFilters})` : `Clear filters (${activeFilters})`}
-          </button>
-        )}
-      </div>
-
-      {/* ─ Content states ─ */}
-
-      {state.status === 'loading' && <Spinner isAr={isAr} />}
-
-      {state.status === 'error' && (
-        <div style={{ ...card, borderColor: '#fca5a5', background: '#fef2f2', textAlign: 'center', padding: 32 }}>
-          <p style={{ color: '#dc2626', marginBottom: 12, fontSize: 14 }}>{state.message}</p>
-          <button onClick={loadClients} style={btnSecondary}>
-            {isAr ? 'إعادة المحاولة' : 'Retry'}
-          </button>
-        </div>
-      )}
-
-      {state.status === 'empty' && (
-        <EmptyState isAr={isAr} onAdd={() => setShowCreate(true)} />
-      )}
-
-      {state.status === 'data' && filtered.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '48px 20px' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>🔍</div>
-          <p style={{ color: '#64748b', fontSize: 14, margin: 0 }}>
-            {isAr ? 'لا توجد نتائج مطابقة للفلاتر المحددة' : 'No clients match the selected filters'}
-          </p>
-        </div>
-      )}
-
-      {state.status === 'data' && filtered.length > 0 && (
+      {!isLoading && state.status === 'data' && (
         <>
-          {/* Summary chips */}
-          <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-            <Chip label={isAr ? 'الإجمالي' : 'Total'}   value={filtered.length}                                                  color="#0f1f3d" />
-            <Chip label={isAr ? 'نشط' : 'Active'}       value={filtered.filter(c => c.status === 'active').length}              color="#15803d" />
-            <Chip label={isAr ? 'صحة جيدة' : 'Healthy'} value={filtered.filter(c => c.relationshipHealth === 'green').length}   color="#15803d" />
-            <Chip label={isAr ? 'يحتاج انتباهاً' : 'At Risk'} value={filtered.filter(c => c.relationshipHealth === 'amber').length} color="#d97706" />
-            {filtered.filter(c => c.relationshipHealth === 'red').length > 0 && (
-              <Chip label={isAr ? 'حرج' : 'Critical'} value={filtered.filter(c => c.relationshipHealth === 'red').length} color="#dc2626" />
-            )}
+          <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+            <KpiCard tone="feature" label={isAr ? 'إجمالي العملاء' : 'Total clients'} value={filtered.length} icon={<Users2 className="size-4" />}
+              hint={isAr ? `منهم ${fmtNum(filtered.filter(c => c.status === 'active').length, lang)} نشط` : `${filtered.filter(c => c.status === 'active').length} active`} />
+            <KpiCard label={isAr ? 'علاقة جيدة' : 'Healthy'} value={filtered.filter(c => c.relationshipHealth === 'green').length} icon={<HeartPulse className="size-4" />} />
+            <KpiCard label={isAr ? 'تحتاج إلى انتباه' : 'Needs attention'} value={filtered.filter(c => c.relationshipHealth === 'amber').length} icon={<TriangleAlert className="size-4" />} />
+            <KpiCard label={isAr ? 'حرجة' : 'Critical'} value={filtered.filter(c => c.relationshipHealth === 'red').length} icon={<AlertOctagon className="size-4" />} />
+          </Stagger>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <PillTabs<RAGStatus | 'all'> value={healthFilter} onChange={setHealthFilter} items={[
+              { key: 'all', label: isAr ? 'الكل' : 'All', count: state.items.length },
+              ...(['green', 'amber', 'red'] as RAGStatus[]).map(r => ({ key: r as RAGStatus | 'all', label: HEALTH[r][lang], count: state.items.filter(c => c.relationshipHealth === r).length })),
+            ]} />
+            <PillTabs<View> value={view} onChange={setView} size="sm" items={[
+              { key: 'cards', label: <LayoutGrid className="size-4" aria-label={isAr ? 'بطاقات' : 'Cards'} /> },
+              { key: 'table', label: <LayoutList className="size-4" aria-label={isAr ? 'جدول' : 'Table'} /> },
+            ]} />
           </div>
 
-          {/* Client cards grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: 16 }}>
-            {filtered.map(client => (
-              <ClientCard
-                key={client.id}
-                client={client}
-                isAr={isAr}
-                onClick={() => router.push(`/clients/${client.id}`)}
-              />
-            ))}
-          </div>
+          <FilterBar lang={lang} search={search} onSearch={setSearch} active={activeFilters} onClear={clearFilters}
+            placeholder={isAr ? 'ابحث باسم العميل' : 'Search clients'}>
+            <SelectPill value={sectorFilter} onChange={setSectorFilter} label={isAr ? 'القطاع' : 'Sector'}
+              options={SECTOR_OPTIONS.map(s => ({ value: s.value, label: s[lang] }))} />
+            <SelectPill value={statusFilter} onChange={setStatusFilter} label={isAr ? 'الحالة' : 'Status'} options={[
+              { value: 'all', label: isAr ? 'جميع الحالات' : 'All statuses' },
+              ...(['active', 'draft', 'on_hold', 'archived'] as ClientStatus[]).map(s => ({ value: s, label: CLIENT_STATUS[s][lang] })),
+            ]} />
+          </FilterBar>
+
+          {filtered.length === 0 ? (
+            <Card>{noMatches}</Card>
+          ) : view === 'table' ? (
+            <Rise><Card>
+              <DataTable lang={lang} rows={filtered} columns={columns} rowKey={c => c.id} onRowClick={c => router.push(`/clients/${c.id}`)}
+                exportName="clients" initialSort={{ key: 'health', dir: 'asc' }} empty={noMatches} />
+            </Card></Rise>
+          ) : (
+            <Stagger className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filtered.map(client => (
+                <Rise key={client.id}>
+                  <ClientCard client={client} lang={lang} onClick={() => router.push(`/clients/${client.id}`)} />
+                </Rise>
+              ))}
+            </Stagger>
+          )}
         </>
       )}
-    </div>
+
+      <Modal open={showCreate} onOpenChange={v => { setShowCreate(v); if (!v) setFormError(''); }} size="lg"
+        title={isAr ? 'إضافة عميل جديد' : 'Add a new client'}
+        subtitle={isAr ? 'يكفي الاسم بإحدى اللغتين لإنشاء الملف، ويمكن استكمال البقية لاحقًا.' : 'A name in either language is enough to create the profile; the rest can follow later.'}>
+        <CreateForm lang={lang} form={form} setForm={setForm} error={formError} saving={saving} draft={draft}
+          onSubmit={handleCreate} onCancel={() => { setShowCreate(false); setFormError(''); }} />
+      </Modal>
     </AppShell>
   );
 }
 
-// ─── Client Card ─────────────────────────────────────────────────────────────
+// ─── Client card ─────────────────────────────────────────────────────────────
 
-function ClientCard({ client, isAr, onClick }: {
-  client: Client; isAr: boolean; onClick: () => void;
-}) {
-  const [hovered, setHovered] = useState(false);
-  const rag    = RAG_META[client.relationshipHealth] ?? RAG_META.green;
-  const tColor = TYPE_COLORS[client.type] ?? '#475569';
+const GLYPH_BG = ['from-brand to-brand-mid', 'from-info to-violet', 'from-warn to-bad', 'from-night to-brand', 'from-violet to-info'];
 
+function ClientGlyph({ c, lang, size = 'md' }: { c: Client; lang: Lang; size?: 'md' | 'lg' }) {
+  const id = c.id || 'x';
+  let sum = 0; for (let k = 0; k < id.length; k++) sum += id.charCodeAt(k);
+  const ch = (tx(c.name, lang) || '?').trim().slice(0, 1);
   return (
-    <div
-      onClick={onClick}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        ...card,
-        cursor: 'pointer',
-        transition: 'box-shadow 0.15s, transform 0.15s',
-        boxShadow: hovered ? '0 6px 24px rgba(15,31,61,0.13)' : '0 1px 4px rgba(15,31,61,0.06)',
-        transform: hovered ? 'translateY(-1px)' : 'none',
-      }}
-    >
-      {/* ── Card header ── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-        <div style={{ flex: 1, minWidth: 0, paddingInlineEnd: 8 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-navy)', lineHeight: 1.3 }}>
-            {clientName(client, isAr)}
-          </div>
-          {clientNameSub(client, isAr) && (
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
-              {clientNameSub(client, isAr)}
-            </div>
-          )}
-        </div>
-
-        {/* Type badge + RAG */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, flexShrink: 0 }}>
-          <span style={{
-            fontSize: 10, fontWeight: 700, padding: '2px 8px',
-            borderRadius: 20, color: '#fff', background: tColor,
-            whiteSpace: 'nowrap',
-          }}>
-            {typeLabel(client.type, isAr)}
-          </span>
-          {/* RAG relationship health badge */}
-          <span style={{
-            fontSize: 10, fontWeight: 700, padding: '2px 8px',
-            borderRadius: 20, background: rag.bg, color: rag.color,
-            display: 'flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap',
-          }}>
-            {rag.dot} {isAr ? rag.ar : rag.en}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Sector + Status ── */}
-      <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-        <span>🏢 {sectorLabel(client.sector, isAr)}</span>
-        <StatusPill status={client.status} isAr={isAr} />
-      </div>
-
-      {/* ── Metrics ── */}
-      <div style={{
-        display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)',
-        borderTop: '1px solid var(--color-border)', paddingTop: 10, gap: 4,
-      }}>
-        <Metric
-          label={isAr ? 'مشاريع' : 'Projects'}
-          value={client.activeProjectsCount ?? 0}
-        />
-        <Metric
-          label={isAr ? 'أهداف' : 'Goals'}
-          value={client.goalsCount ?? 0}
-        />
-        <Metric
-          label={isAr ? 'مخاطر' : 'Risks'}
-          value={client.openRisksCount ?? 0}
-          alert={(client.openRisksCount ?? 0) > 0}
-        />
-        <Metric
-          label={isAr ? 'قرارات' : 'Decisions'}
-          value={client.pendingDecisionsCount ?? 0}
-          alert={(client.pendingDecisionsCount ?? 0) > 0}
-          alertColor="#d97706"
-        />
-      </div>
-
-      {/* ── updatedAt ── */}
-      <div style={{ marginTop: 8, fontSize: 10, color: '#cbd5e1', textAlign: 'end' }}>
-        {isAr ? 'آخر تحديث:' : 'Updated:'} {formatDate(client.updatedAt, isAr)}
-      </div>
-    </div>
+    <span className={cn('grid place-items-center rounded-2xl bg-gradient-to-br text-white font-semibold shrink-0', GLYPH_BG[sum % GLYPH_BG.length],
+      size === 'lg' ? 'size-12 text-lg' : 'size-10')}>{ch}</span>
   );
 }
 
-// ─── Create Form ──────────────────────────────────────────────────────────────
+function ClientCard({ client, lang, onClick }: { client: Client; lang: Lang; onClick: () => void }) {
+  const isAr = lang === 'ar';
+  const sub = clientNameSub(client, lang);
+  const metrics = [
+    { label: isAr ? 'المشاريع' : 'Projects', value: client.activeProjectsCount ?? 0, icon: <FolderKanban className="size-3.5" /> },
+    { label: isAr ? 'الأهداف' : 'Goals', value: client.goalsCount ?? 0, icon: <Target className="size-3.5" /> },
+    { label: isAr ? 'المخاطر' : 'Risks', value: client.openRisksCount ?? 0, icon: <ShieldAlert className="size-3.5" />, alert: 'text-bad' },
+    { label: isAr ? 'القرارات' : 'Decisions', value: client.pendingDecisionsCount ?? 0, icon: <Gavel className="size-3.5" />, alert: 'text-warn' },
+  ];
+  return (
+    <motion.button type="button" onClick={onClick} whileHover={{ y: -4 }} transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+      className="group w-full h-full text-start rounded-card bg-surface border border-line/70 shadow-card hover:shadow-lift transition-shadow p-5 flex flex-col">
+      <div className="flex items-start gap-3">
+        <ClientGlyph c={client} lang={lang} size="lg" />
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-[15px] leading-snug line-clamp-2">{tx(client.name, lang)}</div>
+          {sub && <div className="text-[11.5px] text-ink-3 truncate mt-0.5">{sub}</div>}
+        </div>
+        <CornerArrow />
+      </div>
 
-function CreateForm({ isAr, form, setForm, error, saving, draft, onSubmit, onCancel }: {
-  isAr: boolean;
+      <div className="flex flex-wrap items-center gap-1.5 mt-4">
+        <StatusChip map={HEALTH} value={client.relationshipHealth ?? 'green'} lang={lang} size="xs" />
+        <StatusChip map={CLIENT_STATUS} value={client.status} lang={lang} size="xs" dot={false} />
+        <Chip size="xs">{typeLabel(client.type, lang)}</Chip>
+      </div>
+      <div className="flex items-center gap-1.5 text-[12px] text-ink-3 mt-2">
+        <Building2 className="size-3.5" />{sectorLabel(client.sector, lang)}
+      </div>
+
+      <div className="grid grid-cols-4 gap-1 rounded-inner bg-surface-2 p-2.5 mt-4">
+        {metrics.map((m, i) => (
+          <div key={i} className={cn('text-center min-w-0', i > 0 && 'border-s border-line')}>
+            <div className={cn('num text-[17px] font-medium leading-none', m.alert && m.value > 0 ? m.alert : 'text-ink')}>{fmtNum(m.value, lang)}</div>
+            <div className="text-[10.5px] text-ink-3 mt-1 inline-flex items-center gap-1 truncate">{m.icon}<span className="truncate">{m.label}</span></div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-auto pt-3 text-[11px] text-ink-3 text-end num">
+        <Activity className="size-3 inline-block me-1 -mt-0.5" />
+        {isAr ? 'آخر تحديث:' : 'Updated:'} {fmtDate(client.updatedAt, lang)}
+      </div>
+    </motion.button>
+  );
+}
+
+// ─── Create form ─────────────────────────────────────────────────────────────
+
+function CreateForm({ lang, form, setForm, error, saving, draft, onSubmit, onCancel }: {
+  lang: Lang;
   form: CreateClientInput;
   setForm: (f: CreateClientInput) => void;
   error: string;
@@ -476,244 +357,86 @@ function CreateForm({ isAr, form, setForm, error, saving, draft, onSubmit, onCan
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }) {
+  const isAr = lang === 'ar';
   function toLines(items: { ar: string; en: string }[] | undefined): string {
     return (items ?? []).map(i => i.ar || i.en).join('\n');
   }
   function fromLines(text: string): { ar: string; en: string }[] {
     return text.split('\n').map((l: string) => l.trim()).filter(Boolean).map((l: string) => ({ ar: l, en: l }));
   }
-  const STATUS_CREATE: { value: ClientStatus; ar: string; en: string }[] = [
-    { value: 'draft',   ar: 'مسودة',  en: 'Draft' },
-    { value: 'active',  ar: 'نشط',    en: 'Active' },
-    { value: 'on_hold', ar: 'موقوف',  en: 'On Hold' },
-  ];
-  const RAG_CREATE: { value: RAGStatus; ar: string; en: string; dot: string }[] = [
-    { value: 'green', ar: 'جيد',             en: 'Good',     dot: '🟢' },
-    { value: 'amber', ar: 'يحتاج انتباهاً', en: 'At Risk',  dot: '🟡' },
-    { value: 'red',   ar: 'حرج',             en: 'Critical', dot: '🔴' },
-  ];
+  const STATUS_CREATE: ClientStatus[] = ['draft', 'active', 'on_hold'];
+  const RAG_CREATE: RAGStatus[] = ['green', 'amber', 'red'];
+
   return (
-    <div style={{ ...card, marginBottom: 24, borderColor: 'var(--color-gold)', borderWidth: 1.5 }}>
-      <h3 style={{ margin: '0 0 18px', fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-        {isAr ? 'إضافة عميل جديد' : 'Add New Client'}
-      </h3>
+    <>
       <DraftNotice draft={draft} />
-      <form onSubmit={onSubmit}>
-        {/* Names */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
-          <FL label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'}
-              hint={isAr ? 'مطلوب إذا لم يُدخل الاسم الإنجليزي' : 'Required if no English name'}>
-            <input style={inputSt} value={form.name.ar} dir="rtl"
-              onChange={e => setForm({ ...form, name: { ar: e.target.value, en: form.name.en } })}
-              placeholder="مثال: وزارة الصحة" />
-          </FL>
-          <FL label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'}
-              hint={isAr ? 'مطلوب إذا لم يُدخل الاسم العربي' : 'Required if no Arabic name'}>
-            <input style={inputSt} value={form.name.en} dir="ltr"
-              onChange={e => setForm({ ...form, name: { ar: form.name.ar, en: e.target.value } })}
-              placeholder="e.g. Ministry of Health" />
-          </FL>
+      <form onSubmit={onSubmit} className="space-y-4">
+        <FormGrid>
+          <Field label={isAr ? 'الاسم بالعربية' : 'Name (Arabic)'} hint={isAr ? 'مطلوب إذا لم يُدخَل الاسم بالإنجليزية' : 'Required if no English name'}>
+            <Input value={form.name.ar} dir="rtl" placeholder="مثال: وزارة الصحة"
+              onChange={e => setForm({ ...form, name: { ar: e.target.value, en: form.name.en } })} />
+          </Field>
+          <Field label={isAr ? 'الاسم بالإنجليزية' : 'Name (English)'} hint={isAr ? 'مطلوب إذا لم يُدخَل الاسم بالعربية' : 'Required if no Arabic name'}>
+            <Input value={form.name.en} dir="ltr" placeholder="e.g. Ministry of Health"
+              onChange={e => setForm({ ...form, name: { ar: form.name.ar, en: e.target.value } })} />
+          </Field>
+        </FormGrid>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label={isAr ? 'نوع العميل' : 'Client type'} required>
+            <Select value={form.type} onChange={e => setForm({ ...form, type: e.target.value as ClientType })}>
+              {CLIENT_TYPES.map(t => <option key={t.value} value={t.value}>{t[lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'القطاع' : 'Sector'} required>
+            <Select value={form.sector} onChange={e => setForm({ ...form, sector: e.target.value as ClientSector })}>
+              {SECTOR_OPTIONS.filter(s => s.value !== 'all').map(s => <option key={s.value} value={s.value}>{s[lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الحالة' : 'Status'}>
+            <Select value={form.status ?? 'draft'} onChange={e => setForm({ ...form, status: e.target.value as ClientStatus })}>
+              {STATUS_CREATE.map(s => <option key={s} value={s}>{CLIENT_STATUS[s][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'صحة العلاقة' : 'Relationship health'}>
+            <Select value={form.relationshipHealth ?? 'green'} onChange={e => setForm({ ...form, relationshipHealth: e.target.value as RAGStatus })}>
+              {RAG_CREATE.map(r => <option key={r} value={r}>{HEALTH[r][lang]}</option>)}
+            </Select>
+          </Field>
         </div>
-        {/* Classification */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 14, marginBottom: 14 }}>
-          <FL label={isAr ? 'نوع العميل' : 'Client Type'} required>
-            <select style={inputSt} value={form.type}
-              onChange={e => setForm({ ...form, type: e.target.value as ClientType })}>
-              {CLIENT_TYPES.map(t => <option key={t.value} value={t.value}>{isAr ? t.ar : t.en}</option>)}
-            </select>
-          </FL>
-          <FL label={isAr ? 'القطاع' : 'Sector'} required>
-            <select style={inputSt} value={form.sector}
-              onChange={e => setForm({ ...form, sector: e.target.value as ClientSector })}>
-              {SECTOR_OPTIONS.filter(s => s.value !== 'all').map(s => (
-                <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>
-              ))}
-            </select>
-          </FL>
-          <FL label={isAr ? 'الحالة' : 'Status'}>
-            <select style={inputSt} value={form.status ?? 'draft'}
-              onChange={e => setForm({ ...form, status: e.target.value as ClientStatus })}>
-              {STATUS_CREATE.map(s => <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>)}
-            </select>
-          </FL>
-          <FL label={isAr ? 'صحة العلاقة' : 'Relationship Health'}>
-            <select style={inputSt} value={form.relationshipHealth ?? 'green'}
-              onChange={e => setForm({ ...form, relationshipHealth: e.target.value as RAGStatus })}>
-              {RAG_CREATE.map(r => (
-                <option key={r.value} value={r.value}>{r.dot} {isAr ? r.ar : r.en}</option>
-              ))}
-            </select>
-          </FL>
-        </div>
-        {/* Text arrays */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 14, marginBottom: 14 }}>
-          <FL label={isAr ? 'الأولويات الاستراتيجية' : 'Strategic Priorities'}
-              hint={isAr ? 'سطر لكل أولوية' : 'One per line'}>
-            <textarea style={{ ...inputSt, height: 88, resize: 'vertical' }}
-              value={toLines(form.strategicPriorities)}
+
+        <FormGrid cols={3}>
+          <Field label={isAr ? 'الأولويات الاستراتيجية' : 'Strategic priorities'} hint={isAr ? 'سطر لكل أولوية' : 'One per line'}>
+            <Textarea value={toLines(form.strategicPriorities)}
               onChange={e => setForm({ ...form, strategicPriorities: fromLines(e.target.value) })}
-              placeholder={isAr ? 'رقمنة الخدمات...\nتطوير الكوادر...' : 'Digitise services...\nDevelop capabilities...'} />
-          </FL>
-          <FL label={isAr ? 'نقاط الألم' : 'Pain Points'}
-              hint={isAr ? 'سطر لكل نقطة' : 'One per line'}>
-            <textarea style={{ ...inputSt, height: 88, resize: 'vertical' }}
-              value={toLines(form.painPoints)}
+              placeholder={isAr ? 'رقمنة الخدمات…\nتطوير الكوادر…' : 'Digitise services…\nDevelop capabilities…'} />
+          </Field>
+          <Field label={isAr ? 'التحديات الرئيسية' : 'Pain points'} hint={isAr ? 'سطر لكل تحدٍّ' : 'One per line'}>
+            <Textarea value={toLines(form.painPoints)}
               onChange={e => setForm({ ...form, painPoints: fromLines(e.target.value) })}
-              placeholder={isAr ? 'تشتت الأنظمة...\nطول دورة الخدمة...' : 'Fragmented systems...\nSlow cycles...'} />
-          </FL>
-          <FL label={isAr ? 'معايير النجاح' : 'Success Criteria'}
-              hint={isAr ? 'سطر لكل معيار' : 'One per line'}>
-            <textarea style={{ ...inputSt, height: 88, resize: 'vertical' }}
-              value={toLines(form.successCriteria)}
+              placeholder={isAr ? 'تعدد الأنظمة…\nطول دورة الخدمة…' : 'Fragmented systems…\nSlow cycles…'} />
+          </Field>
+          <Field label={isAr ? 'معايير النجاح' : 'Success criteria'} hint={isAr ? 'سطر لكل معيار' : 'One per line'}>
+            <Textarea value={toLines(form.successCriteria)}
               onChange={e => setForm({ ...form, successCriteria: fromLines(e.target.value) })}
-              placeholder={isAr ? 'رفع رضا المستفيدين...\nخفض وقت الانتظار...' : 'Improve satisfaction...\nReduce wait time...'} />
-          </FL>
-        </div>
-        {/* Website */}
-        <div style={{ marginBottom: 14 }}>
-          <FL label={isAr ? 'الموقع الإلكتروني' : 'Website'}>
-            <input style={inputSt} value={form.website ?? ''}
-              onChange={e => setForm({ ...form, website: e.target.value })}
-              placeholder="https://..." />
-          </FL>
-        </div>
-        {error && <p style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{error}</p>}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="submit" disabled={saving} style={{ ...btnPrimary, opacity: saving ? 0.6 : 1 }}>
-            {saving ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...') : (isAr ? '✓ حفظ وفتح الملف' : '✓ Save & Open Profile')}
-          </button>
+              placeholder={isAr ? 'رفع رضا المستفيدين…\nخفض وقت الانتظار…' : 'Improve satisfaction…\nReduce wait time…'} />
+          </Field>
+        </FormGrid>
+
+        <Field label={isAr ? 'الموقع الإلكتروني' : 'Website'}>
+          <Input value={form.website ?? ''} dir="ltr" placeholder="https://…" onChange={e => setForm({ ...form, website: e.target.value })} />
+        </Field>
+
+        {error && <Alert tone="bad">{error}</Alert>}
+
+        <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-line">
+          <Button type="submit" loading={saving} icon={<Save className="size-4" />}>
+            {saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ وفتح الملف' : 'Save & open profile')}
+          </Button>
           <SaveDraftButton draft={draft} />
-          <button type="button" onClick={onCancel} style={btnSecondary}>
-            {isAr ? 'إلغاء' : 'Cancel'}
-          </button>
+          <Button type="button" variant="ghost" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
         </div>
       </form>
-    </div>
+    </>
   );
 }
-
-// ─── Empty State
-
-// ─── Empty State ──────────────────────────────────────────────────────────────
-
-function EmptyState({ isAr, onAdd }: { isAr: boolean; onAdd: () => void }) {
-  return (
-    <div style={{ textAlign: 'center', padding: '64px 20px' }}>
-      <div style={{ fontSize: 52, marginBottom: 16 }}>🏢</div>
-      <h3 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700, color: 'var(--color-navy)' }}>
-        {isAr ? 'لم يتم إضافة أي عملاء بعد' : 'No clients added yet'}
-      </h3>
-      <p style={{ margin: '0 0 28px', color: '#64748b', maxWidth: 380, marginInline: 'auto', lineHeight: 1.6 }}>
-        {isAr
-          ? 'ابدأ بإضافة أول عميل لربط الأهداف والمشاريع والتقارير'
-          : 'Start by adding your first client to connect goals, projects, and reports'}
-      </p>
-      <button onClick={onAdd} style={{ ...btnPrimary, padding: '10px 24px', fontSize: 14 }}>
-        {isAr ? '+ إضافة أول عميل' : '+ Add First Client'}
-      </button>
-    </div>
-  );
-}
-
-// ─── Small components ─────────────────────────────────────────────────────────
-
-function Metric({ label, value, alert, alertColor }: {
-  label: string; value: number; alert?: boolean; alertColor?: string;
-}) {
-  return (
-    <div style={{ textAlign: 'center' }}>
-      <div style={{
-        fontSize: 15, fontWeight: 700, lineHeight: 1,
-        color: alert ? (alertColor ?? '#dc2626') : 'var(--color-navy)',
-      }}>
-        {value}
-      </div>
-      <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{label}</div>
-    </div>
-  );
-}
-
-function StatusPill({ status, isAr }: { status: ClientStatus; isAr: boolean }) {
-  const META: Record<ClientStatus, { ar: string; en: string; bg: string; color: string }> = {
-    active:   { ar: 'نشط',    en: 'Active',   bg: '#dcfce7', color: '#15803d' },
-    draft:    { ar: 'مسودة',  en: 'Draft',    bg: '#f1f5f9', color: '#475569' },
-    on_hold:  { ar: 'موقوف',  en: 'On Hold',  bg: '#fef3c7', color: '#92400e' },
-    archived: { ar: 'مؤرشف', en: 'Archived', bg: '#f1f5f9', color: '#94a3b8' },
-  };
-  const m = META[status] ?? META.draft;
-  return (
-    <span style={{
-      fontSize: 10, padding: '2px 7px', borderRadius: 20, fontWeight: 600,
-      background: m.bg, color: m.color,
-    }}>
-      {isAr ? m.ar : m.en}
-    </span>
-  );
-}
-
-function Chip({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: 7,
-      padding: '5px 12px', borderRadius: 8, fontSize: 13,
-      background: '#fff', border: '1px solid var(--color-border)',
-    }}>
-      <span style={{ fontWeight: 700, color }}>{value}</span>
-      <span style={{ color: '#64748b' }}>{label}</span>
-    </div>
-  );
-}
-
-function FL({ label, children, required, hint, style }: {
-  label: string; children: React.ReactNode; required?: boolean; hint?: string; style?: React.CSSProperties;
-}) {
-  return (
-    <div style={style}>
-      <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: hint ? 2 : 5 }}>
-        {label}{required && <span style={{ color: '#dc2626' }}> *</span>}
-      </label>
-      {hint && <p style={{ margin: '0 0 4px', fontSize: 10, color: '#94a3b8' }}>{hint}</p>}
-      {children}
-    </div>
-  );
-}
-
-function Spinner({ isAr }: { isAr: boolean }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 240 }}>
-      <span style={{ color: '#94a3b8', fontSize: 14 }}>
-        {isAr ? 'جار التحميل...' : 'Loading...'}
-      </span>
-    </div>
-  );
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const card: React.CSSProperties = {
-  background: 'var(--color-bg-card, #fff)',
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 14,
-  padding: 18,
-  boxShadow: '0 1px 4px rgba(15,31,61,0.06)',
-};
-
-const inputSt: React.CSSProperties = {
-  width: '100%', padding: '8px 11px', fontSize: 13,
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 8, background: '#fff',
-  color: 'var(--color-navy, #0f1f3d)', outline: 'none',
-  boxSizing: 'border-box',
-};
-
-const btnPrimary: React.CSSProperties = {
-  padding: '8px 18px', fontSize: 13, fontWeight: 600,
-  background: 'var(--color-navy, #0f1f3d)', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};
-
-const btnSecondary: React.CSSProperties = {
-  padding: '8px 18px', fontSize: 13, fontWeight: 500,
-  background: 'transparent', color: 'var(--color-navy, #0f1f3d)',
-  border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 8, cursor: 'pointer',
-};

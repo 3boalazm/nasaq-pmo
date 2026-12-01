@@ -1,7 +1,9 @@
+"use client";
 /**
  * app/projects/import/preview/page.tsx
  *
- * Sprint 3A-3 — Portfolio Import Preview UI Shell
+ * Portfolio import — validation preview (UI v2).
+ * Refs 11 (step nav), 1/17 (KPI row), 7/8 (DataTable with status chips).
  *
  * PREVIEW ONLY:
  *   - No Firestore writes
@@ -11,19 +13,25 @@
  *   - Commit button is disabled
  *
  * Uses Sprint 3A-1 contract + Sprint 3A-2 validation pipeline.
- *
- * @see docs/sprint-3a-3-portfolio-import-preview-ui.md
  */
 
+import { useMemo } from "react";
+import { AlertTriangle, Info, CheckCircle2, Rows3, CircleCheck, TriangleAlert, OctagonX, ListChecks, ArrowRight, ArrowLeft } from "lucide-react";
 import type {
   PortfolioImportFieldMapping,
   PortfolioImportPreviewRow,
-  PortfolioImportRowStatus,
-  PortfolioImportSeverity,
 } from "@/lib/types/portfolioImport";
 import { createDefaultPortfolioImportContract } from "@/lib/services/portfolioImportContractService";
 import { createPortfolioImportPreviewResult } from "@/lib/services/portfolioImportValidationService";
+import { useAuth } from "@/lib/auth/AuthContext";
+import { AppShell } from "@/components/shell/Shell";
 import PortfolioImportStepNav from "@/components/projects/import/PortfolioImportStepNav";
+import {
+  PageHeader, Card, CardHead, Chip, Button, Alert, DataTable, KpiCard, StatusChip, Stagger, Rise, cn,
+  type Column, type Lang, type StatusMeta,
+} from "@/components/nq";
+
+const PAGE_TITLE = { ar: "معاينة الاستيراد", en: "Import preview" };
 
 // ─────────────────────────────────────────────────────────────────
 // Sample mock data — generic, no client-specific data
@@ -100,6 +108,22 @@ const SAMPLE_RAW_ROWS: Record<string, unknown>[] = [
 ];
 
 // ─────────────────────────────────────────────────────────────────
+// Status maps for the import rows / issues (same shape as nq/status.ts)
+// ─────────────────────────────────────────────────────────────────
+
+const ROW_STATUS: Record<string, StatusMeta> = {
+  valid:   { ar: "صالح",  en: "Valid",   tone: "ok" },
+  warning: { ar: "تنبيه", en: "Warning", tone: "warn" },
+  error:   { ar: "خطأ",   en: "Error",   tone: "bad" },
+};
+
+const SEVERITY: Record<string, StatusMeta> = {
+  info:    { ar: "معلومة", en: "Info",    tone: "info" },
+  warning: { ar: "تنبيه",  en: "Warning", tone: "warn" },
+  error:   { ar: "خطأ",    en: "Error",   tone: "bad" },
+};
+
+// ─────────────────────────────────────────────────────────────────
 // Pure display helpers
 // ─────────────────────────────────────────────────────────────────
 
@@ -108,204 +132,54 @@ function safeStr(val: unknown): string {
   return String(val);
 }
 
-function statusChip(status: PortfolioImportRowStatus): { bg: string; color: string; label: string } {
-  switch (status) {
-    case "valid":   return { bg: "#f0fdf4", color: "#15803d", label: "Valid"   };
-    case "warning": return { bg: "#fffbeb", color: "#92400e", label: "Warning" };
-    case "error":   return { bg: "#fff1f2", color: "#be123c", label: "Error"   };
-  }
-}
-
-function severityChip(sev: PortfolioImportSeverity): { bg: string; color: string } {
-  switch (sev) {
-    case "info":    return { bg: "#dbeafe", color: "#1e40af" };
-    case "warning": return { bg: "#fef3c7", color: "#92400e" };
-    case "error":   return { bg: "#fee2e2", color: "#991b1b" };
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────
-// Shared style tokens
+// Issues panel
 // ─────────────────────────────────────────────────────────────────
 
-const C = {
-  primary:   "#3c3489",
-  accent:    "#c9983a",
-  pageBg:    "#f3f2fb",
-  card:      "#ffffff",
-  border:    "#e5e7eb",
-  textMain:  "#1e1b4b",
-  textMuted: "#6b7280",
-  danger:    "#b91c1c",
-} as const;
-function SummaryCards({ summary }: {
-  summary: {
-    totalRows: number;
-    validRows: number;
-    warningRows: number;
-    errorRows: number;
-    issuesCount: number;
-  };
-}) {
-  const cards = [
-    { label: "Total Rows",    value: summary.totalRows,    bg: "#ede9fe", color: C.primary,   border: "#c4b5fd" },
-    { label: "Valid",         value: summary.validRows,    bg: "#f0fdf4", color: "#15803d",   border: "#86efac" },
-    { label: "Warnings",      value: summary.warningRows,  bg: "#fffbeb", color: "#92400e",   border: "#fcd34d" },
-    { label: "Errors",        value: summary.errorRows,    bg: "#fff1f2", color: "#be123c",   border: "#fda4af" },
-    { label: "Issues Found",  value: summary.issuesCount,  bg: "#f0f9ff", color: "#0369a1",   border: "#7dd3fc" },
-  ];
-
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(5,1fr)", gap: 12, marginBottom: 28 }}>
-      {cards.map((c) => (
-        <div
-          key={c.label}
-          style={{
-            background: c.bg,
-            border: `1px solid ${c.border}`,
-            borderRadius: 10,
-            padding: "16px 12px",
-            textAlign: "center",
-          }}
-        >
-          <div style={{ fontSize: 28, fontWeight: 800, color: c.color, lineHeight: 1 }}>
-            {c.value}
-          </div>
-          <div style={{ fontSize: 11, color: c.color, marginTop: 6, fontWeight: 600, opacity: 0.85 }}>
-            {c.label}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function PreviewTable({ rows }: { rows: PortfolioImportPreviewRow[] }) {
-  const thStyle: React.CSSProperties = {
-    padding: "10px 14px",
-    textAlign: "left",
-    fontSize: 11,
-    fontWeight: 700,
-    color: C.textMuted,
-    textTransform: "uppercase",
-    letterSpacing: "0.05em",
-    borderBottom: `2px solid ${C.border}`,
-    whiteSpace: "nowrap",
-    background: "#fafafa",
-  };
-
-  const tdStyle: React.CSSProperties = {
-    padding: "10px 14px",
-    fontSize: 13,
-    color: C.textMain,
-    borderBottom: `1px solid ${C.border}`,
-    verticalAlign: "top",
-  };
-
-  return (
-    <div style={{ background: C.card, borderRadius: 12, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 28 }}>
-      <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 14, fontWeight: 700, color: C.textMain }}>Preview Table</span>
-        <span style={{ fontSize: 11, color: C.textMuted }}>({rows.length} rows)</span>
-      </div>
-
-      <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead>
-            <tr>
-              {["#", "Project ID", "Name (EN)", "Name (AR)", "Department", "Start", "End", "Status", "Priority", "Row Status", "Issues"].map((h) => (
-                <th key={h} style={thStyle}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const chip = statusChip(row.status);
-              return (
-                <tr key={row.rowNumber} style={{ background: row.status === "error" ? "#fff8f8" : row.status === "warning" ? "#fffdf0" : C.card }}>
-                  <td style={{ ...tdStyle, color: C.textMuted, width: 36 }}>{row.rowNumber}</td>
-                  <td style={{ ...tdStyle, fontFamily: "monospace", fontSize: 12 }}>{safeStr(row.normalized["externalId"])}</td>
-                  <td style={tdStyle}>{safeStr(row.normalized["projectNameEn"])}</td>
-                  <td style={{ ...tdStyle, direction: "rtl", fontFamily: "system-ui, sans-serif" }}>{safeStr(row.normalized["projectNameAr"])}</td>
-                  <td style={tdStyle}>{safeStr(row.normalized["ownerDepartment"])}</td>
-                  <td style={{ ...tdStyle, fontSize: 12 }}>{safeStr(row.normalized["startDate"])}</td>
-                  <td style={{ ...tdStyle, fontSize: 12 }}>{safeStr(row.normalized["endDate"])}</td>
-                  <td style={tdStyle}>{safeStr(row.normalized["status"])}</td>
-                  <td style={tdStyle}>{safeStr(row.normalized["priority"])}</td>
-                  <td style={tdStyle}>
-                    <span style={{ background: chip.bg, color: chip.color, borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>
-                      {chip.label}
-                    </span>
-                  </td>
-                  <td style={{ ...tdStyle, textAlign: "center" }}>
-                    {row.issues.length > 0
-                      ? <span style={{ background: "#fee2e2", color: "#be123c", borderRadius: 20, padding: "2px 8px", fontSize: 11, fontWeight: 700 }}>{row.issues.length}</span>
-                      : <span style={{ color: "#9ca3af", fontSize: 12 }}>—</span>
-                    }
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function IssuesPanel({ rows }: { rows: PortfolioImportPreviewRow[] }) {
-  const allIssues = rows.flatMap((r) => r.issues);
+function IssuesPanel({ rows, lang }: { rows: PortfolioImportPreviewRow[]; lang: Lang }) {
+  const isAr = lang === "ar";
+  const allIssues = rows.flatMap(r => r.issues);
   if (allIssues.length === 0) {
     return (
-      <div style={{ background: "#f0fdf4", border: "1px solid #86efac", borderRadius: 12, padding: 24, marginBottom: 28, textAlign: "center" }}>
-        <div style={{ fontSize: 24, marginBottom: 8 }}>✓</div>
-        <div style={{ color: "#15803d", fontWeight: 700 }}>No issues found — all rows are valid.</div>
-      </div>
+      <Alert tone="ok" icon={<CheckCircle2 className="size-4" />} className="mb-5">
+        {isAr ? "لا توجد ملاحظات، وجميع الصفوف صالحة." : "No issues found — all rows are valid."}
+      </Alert>
     );
   }
 
   return (
-    <div style={{ background: C.card, borderRadius: 12, border: `1px solid ${C.border}`, overflow: "hidden", marginBottom: 28 }}>
-      <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}`, display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 14, fontWeight: 700, color: C.textMain }}>Validation Issues</span>
-        <span style={{ background: "#fee2e2", color: "#be123c", borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>
-          {allIssues.length}
-        </span>
-      </div>
-
-      <div style={{ padding: "12px 20px", display: "flex", flexDirection: "column", gap: 8 }}>
-        {allIssues.map((issue, idx) => {
-          const chip = severityChip(issue.severity);
-          return (
-            <div
+    <Rise>
+      <Card className="mb-5">
+        <CardHead
+          title={isAr ? "ملاحظات التحقق" : "Validation issues"}
+          action={<Chip tone="bad" size="xs">{allIssues.length}</Chip>}
+        />
+        <ul className="space-y-2">
+          {allIssues.map((issue, idx) => (
+            <li
               key={idx}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "44px 64px 120px 1fr",
-                gap: 12,
-                alignItems: "start",
-                padding: "10px 14px",
-                background: idx % 2 === 0 ? "#fafafa" : C.card,
-                borderRadius: 8,
-                border: `1px solid ${C.border}`,
-              }}
+              className={cn(
+                "grid gap-x-3 gap-y-1.5 items-start rounded-inner border px-3.5 py-2.5",
+                "grid-cols-[auto_auto_minmax(0,1fr)] sm:grid-cols-[72px_80px_150px_minmax(0,1fr)]",
+                issue.severity === "error" ? "border-bad/20 bg-bad/5" : issue.severity === "warning" ? "border-warn/25 bg-warn/5" : "border-line bg-surface-2",
+              )}
             >
-              <span style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, paddingTop: 1 }}>Row {issue.rowNumber}</span>
-              <span style={{ background: chip.bg, color: chip.color, borderRadius: 20, padding: "2px 8px", fontSize: 10, fontWeight: 800, textTransform: "uppercase", textAlign: "center" }}>
-                {issue.severity}
+              <span className="text-[12px] font-medium text-ink-2 num pt-0.5">
+                {isAr ? `الصف ${issue.rowNumber}` : `Row ${issue.rowNumber}`}
               </span>
-              <span style={{ fontSize: 11, fontFamily: "monospace", color: C.textMuted, paddingTop: 2, wordBreak: "break-all" }}>
-                {issue.field ?? "row-level"}
-              </span>
-              <div>
-                <span style={{ fontSize: 11, fontFamily: "monospace", color: "#6b7280", marginRight: 6 }}>[{issue.code}]</span>
-                <span style={{ fontSize: 13, color: C.textMain }}>{issue.message}</span>
+              <StatusChip map={SEVERITY} value={issue.severity} lang={lang} size="xs" />
+              <code dir="ltr" className="text-[11.5px] text-ink-3 break-all pt-0.5 text-start">
+                {issue.field ?? (isAr ? "مستوى الصف" : "row-level")}
+              </code>
+              <div className="col-span-3 sm:col-span-1 text-[12.5px] text-ink">
+                <code dir="ltr" className="text-[11px] text-ink-3 me-1.5">[{issue.code}]</code>
+                {issue.message}
               </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </Rise>
   );
 }
 
@@ -313,214 +187,126 @@ function IssuesPanel({ rows }: { rows: PortfolioImportPreviewRow[] }) {
 // Page
 // ─────────────────────────────────────────────────────────────────
 
-
-function StepIndicator() {
-  const steps = [
-    { label: 'Upload', status: 'done' },
-    { label: 'Preview', status: 'active' },
-    { label: 'Import', status: 'pending' },
-  ];
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      {steps.map((step, index) => (
-        <div key={step.label} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 999,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 12,
-              fontWeight: 700,
-              border: '1px solid #e5e7eb',
-              background:
-                step.status === 'done'
-                  ? '#dcfce7'
-                  : step.status === 'active'
-                    ? '#dbeafe'
-                    : '#ffffff',
-              color:
-                step.status === 'done'
-                  ? '#166534'
-                  : step.status === 'active'
-                    ? '#1d4ed8'
-                    : '#64748b',
-            }}
-          >
-            {index + 1}
-          </div>
-
-          <span style={{ fontSize: 12, color: step.status === 'active' ? '#1d4ed8' : '#64748b', fontWeight: step.status === 'active' ? 700 : 500 }}>
-            {step.label}
-          </span>
-
-          {index < steps.length - 1 && (
-            <div style={{ width: 24, height: 1, background: '#e5e7eb' }} />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function PortfolioImportPreviewPage() {
-  const contract = createDefaultPortfolioImportContract();
+  const { locale } = useAuth();
+  const lang: Lang = locale === "en" ? "en" : "ar";
+  const isAr = lang === "ar";
 
-  const previewResult = createPortfolioImportPreviewResult({
-    sourceType: "csv",
-    entityType: "portfolio_project",
-    mode:       "preview_only",
-    mapping:    SAMPLE_MAPPING,
-    rawRows:    SAMPLE_RAW_ROWS,
-    rules:      contract.validationRules,
-  });
+  const previewResult = useMemo(() => {
+    const contract = createDefaultPortfolioImportContract();
+    return createPortfolioImportPreviewResult({
+      sourceType: "csv",
+      entityType: "portfolio_project",
+      mode:       "preview_only",
+      mapping:    SAMPLE_MAPPING,
+      rawRows:    SAMPLE_RAW_ROWS,
+      rules:      contract.validationRules,
+    });
+  }, []);
 
   const { summary, rows } = previewResult;
 
+  const columns: Column<PortfolioImportPreviewRow>[] = [
+    { key: "n", header: "#", width: "40px", sort: r => r.rowNumber, cell: r => <span className="num text-[11.5px] text-ink-3">{r.rowNumber}</span> },
+    { key: "id", header: isAr ? "معرّف المشروع" : "Project ID", sort: r => safeStr(r.normalized["externalId"]), cell: r => <code dir="ltr" className="text-[12px]">{safeStr(r.normalized["externalId"])}</code> },
+    { key: "nameEn", header: isAr ? "الاسم (إنجليزي)" : "Name (EN)", sort: r => safeStr(r.normalized["projectNameEn"]), cell: r => <span dir="ltr" className="block min-w-[160px] text-ink">{safeStr(r.normalized["projectNameEn"])}</span> },
+    { key: "nameAr", header: isAr ? "الاسم (عربي)" : "Name (AR)", sort: r => safeStr(r.normalized["projectNameAr"]), cell: r => <span dir="rtl" className="block min-w-[140px] text-ink">{safeStr(r.normalized["projectNameAr"])}</span> },
+    { key: "dept", header: isAr ? "الإدارة" : "Department", hideBelow: "md", sort: r => safeStr(r.normalized["ownerDepartment"]), cell: r => <span className="text-ink-2">{safeStr(r.normalized["ownerDepartment"])}</span> },
+    { key: "start", header: isAr ? "البدء" : "Start", hideBelow: "lg", cell: r => <span className="num text-[12px] text-ink-2">{safeStr(r.normalized["startDate"])}</span> },
+    { key: "end", header: isAr ? "الانتهاء" : "End", hideBelow: "lg", cell: r => <span className="num text-[12px] text-ink-2">{safeStr(r.normalized["endDate"])}</span> },
+    { key: "status", header: isAr ? "الحالة" : "Status", hideBelow: "md", cell: r => <span className="text-ink-2">{safeStr(r.normalized["status"])}</span> },
+    { key: "priority", header: isAr ? "الأولوية" : "Priority", hideBelow: "lg", cell: r => <span className="text-ink-2">{safeStr(r.normalized["priority"])}</span> },
+    {
+      key: "rowStatus", header: isAr ? "حالة الصف" : "Row status",
+      sort: r => ({ error: 0, warning: 1, valid: 2 } as Record<string, number>)[r.status] ?? 3,
+      cell: r => <StatusChip map={ROW_STATUS} value={r.status} lang={lang} size="xs" />,
+    },
+    {
+      key: "issues", header: isAr ? "الملاحظات" : "Issues", sort: r => r.issues.length,
+      cell: r => r.issues.length > 0
+        ? <Chip tone="bad" size="xs">{r.issues.length}</Chip>
+        : <span className="text-ink-3 text-[12px]">—</span>,
+    },
+  ];
+
   return (
-    <div style={{ minHeight: "100vh", background: C.pageBg, padding: "32px 24px" }}>
-      <div style={{ maxWidth: 1200, margin: "0 auto" }}>
+    <AppShell pageTitle={PAGE_TITLE} wide>
+      <PageHeader
+        back="/projects/import"
+        crumbs={[
+          { label: isAr ? "المشاريع" : "Projects", href: "/projects" },
+          { label: isAr ? "الاستيراد" : "Import", href: "/projects/import" },
+          { label: isAr ? "المعاينة" : "Preview" },
+        ]}
+        title={isAr ? "معاينة استيراد المحفظة" : "Portfolio import preview"}
+        meta={<Chip tone="violet" size="xs">{isAr ? "معاينة فقط" : "Preview only"}</Chip>}
+        subtitle={isAr
+          ? "راجِع مشاريع المحفظة قبل التنفيذ؛ لا تُكتب أي بيانات في Firestore في هذه الخطوة."
+          : "Import portfolio projects for review before committing. No data is written to Firestore in this step."}
+      />
 
-        {/* ── Header ── */}
-        <div style={{ marginBottom: 28 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 6 }}>
-            <div style={{ width: 4, height: 28, background: C.accent, borderRadius: 2 }} />
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.textMain }}>
-              Portfolio Import Preview
-            </h1>
-            <span style={{ background: "#ede9fe", color: C.primary, borderRadius: 20, padding: "2px 10px", fontSize: 11, fontWeight: 700 }}>
-              PREVIEW ONLY
-            </span>
-          </div>
-          <p style={{ margin: "0 0 0 16px", fontSize: 13, color: C.textMuted }}>
-            Import portfolio projects for review before committing. No data is written to Firestore in this step.
-          </p>
-        </div>
+      <Alert tone="warn" icon={<AlertTriangle className="size-4" />} className="mb-5">
+        <strong className="font-semibold">
+          {isAr ? "هذه الشاشة للمعاينة فقط، ولا تُكتب أي بيانات في Firestore. " : "This screen is preview-only. No data is written to Firestore. "}
+        </strong>
+        {isAr
+          ? "ستُفعَّل وظيفة التنفيذ في مرحلة لاحقة بعد استقرار منطق التحقق."
+          : "Commit functionality will be enabled in a future sprint after validation is stable."}
+      </Alert>
 
-        {/* ── Preview-only notice ── */}
-        <div style={{
-          background: "#fffbeb",
-          border: "1px solid #fcd34d",
-          borderLeft: `4px solid ${C.accent}`,
-          borderRadius: 8,
-          padding: "12px 16px",
-          marginBottom: 28,
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-        }}>
-          <span style={{ fontSize: 18 }}>⚠️</span>
+      <PortfolioImportStepNav currentStep="preview" />
+
+      {/* Summary KPIs */}
+      <Stagger className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-5">
+        <KpiCard tone="feature" label={isAr ? "إجمالي الصفوف" : "Total rows"} value={summary.totalRows} icon={<Rows3 className="size-4" />} />
+        <KpiCard label={isAr ? "صالحة" : "Valid"} value={summary.validRows} icon={<CircleCheck className="size-4" />} />
+        <KpiCard label={isAr ? "تنبيهات" : "Warnings"} value={summary.warningRows} icon={<TriangleAlert className="size-4" />} />
+        <KpiCard label={isAr ? "أخطاء" : "Errors"} value={summary.errorRows} icon={<OctagonX className="size-4" />} />
+        <KpiCard label={isAr ? "الملاحظات المكتشفة" : "Issues found"} value={summary.issuesCount} icon={<ListChecks className="size-4" />} />
+      </Stagger>
+
+      <Alert tone="info" icon={<Info className="size-4" />} className="mb-5">
+        <strong className="font-semibold">{isAr ? "ملاحظة: " : "Note: "}</strong>
+        {isAr
+          ? "تُعرض بيانات نموذجية عامة فقط، وسيتوفر رفع الملفات وتحليل البيانات الفعلية لاحقًا. منطق التحقق يعمل فعليًا، ويحتوي الصفان 2 و3 على أخطاء مقصودة للتوضيح."
+          : "Showing generic sample data only. File upload and real data parsing will be available later. Validation logic is live — rows 2 and 3 contain intentional errors for demonstration."}
+      </Alert>
+
+      {/* Preview table */}
+      <Rise>
+        <Card className="mb-5">
+          <CardHead
+            title={isAr ? "جدول المعاينة" : "Preview table"}
+            subtitle={isAr ? `${rows.length} صفوف` : `${rows.length} rows`}
+          />
+          <DataTable lang={lang} rows={rows} columns={columns} rowKey={r => String(r.rowNumber)} exportName="import-preview" />
+        </Card>
+      </Rise>
+
+      {/* Issues */}
+      <IssuesPanel rows={rows} lang={lang} />
+
+      {/* Commit section */}
+      <Rise>
+        <Card className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span style={{ fontWeight: 700, color: "#92400e", fontSize: 13 }}>
-              This screen is preview-only. No data is written to Firestore.
-            </span>
-            <span style={{ color: "#92400e", fontSize: 12, marginLeft: 8 }}>
-              Commit functionality will be enabled in a future sprint after validation is stable.
-            </span>
-          </div>
-        </div>
-
-        {/* ── Step indicator ── */}
-        <div style={{ background: C.card, borderRadius: 12, border: `1px solid ${C.border}`, padding: "20px 24px", marginBottom: 28 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 16 }}>
-            Import Flow
-          </div>
-          <StepIndicator />
-        </div>
-
-        {/* ── Summary cards ── */}
-        <SummaryCards summary={summary} />
-
-        {/* ── Mock data notice ── */}
-        <div style={{
-          background: "#f0f9ff",
-          border: "1px solid #7dd3fc",
-          borderRadius: 8,
-          padding: "10px 16px",
-          marginBottom: 20,
-          fontSize: 12,
-          color: "#0369a1",
-        }}>
-          <strong>Note:</strong> Showing generic sample data only. File upload and real data parsing will be available in Sprint 3A-4.
-          Validation logic is live — rows 2, 3 contain intentional errors for demonstration.
-        </div>
-
-        {/* ── Preview table ── */}
-        <PreviewTable rows={rows} />
-
-        {/* ── Issues panel ── */}
-        <IssuesPanel rows={rows} />
-
-        {/* ── Commit section ── */}
-        <div style={{
-          background: C.card,
-          border: `1px solid ${C.border}`,
-          borderRadius: 12,
-          padding: "24px 28px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}>
-          <div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: C.textMain, marginBottom: 4 }}>
-              Ready to commit?
-            </div>
-            <div style={{ fontSize: 12, color: C.textMuted }}>
+            <div className="text-[14px] font-semibold">{isAr ? "هل البيانات جاهزة للتنفيذ؟" : "Ready to commit?"}</div>
+            <div className={cn("text-[12px] mt-0.5", summary.errorRows > 0 ? "text-bad" : "text-ink-3")}>
               {summary.errorRows > 0
-                ? `${summary.errorRows} row(s) have errors — resolve before committing.`
-                : `${summary.validRows} valid row(s) ready. Commit will be enabled in a future sprint.`
-              }
+                ? (isAr ? `يحتوي ${summary.errorRows} صف على أخطاء، ويجب معالجتها قبل التنفيذ.` : `${summary.errorRows} row(s) have errors — resolve before committing.`)
+                : (isAr ? `${summary.validRows} صف صالح جاهز، وسيُفعَّل التنفيذ في مرحلة لاحقة.` : `${summary.validRows} valid row(s) ready. Commit will be enabled in a future sprint.`)}
             </div>
           </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button
-              disabled
-              style={{
-                padding: "11px 28px",
-                background: "#d1d5db",
-                color: "#9ca3af",
-                border: "1px solid #d1d5db",
-                borderRadius: 8,
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: "not-allowed",
-              }}
-            >
-              ← Back to Validation
-            </button>
-            <button
-              disabled
-              title="Commit functionality is not available in this sprint"
-              style={{
-                padding: "11px 28px",
-                background: "#d1d5db",
-                color: "#9ca3af",
-                border: "1px solid #d1d5db",
-                borderRadius: 8,
-                fontSize: 13,
-                fontWeight: 700,
-                cursor: "not-allowed",
-              }}
-            >
-              Commit to Firestore — Disabled (Future Sprint)
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" disabled icon={isAr ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}>
+              {isAr ? "العودة إلى التحقق" : "Back to validation"}
+            </Button>
+            <Button disabled title={isAr ? "وظيفة التنفيذ غير متاحة في هذه المرحلة" : "Commit functionality is not available in this sprint"}>
+              {isAr ? "التنفيذ في Firestore (معطّل حاليًا)" : "Commit to Firestore — Disabled (future sprint)"}
+            </Button>
           </div>
-        </div>
-
-        {/* ── Footer ── */}
-        <div style={{ textAlign: "center", marginTop: 24, fontSize: 11, color: C.textMuted }}>
-          Sprint 3A-3 · Preview shell · No writes · Generated: {previewResult.createdAt ?? "—"}
-        </div>
-
-      </div>
-    </div>
+        </Card>
+      </Rise>
+    </AppShell>
   );
 }
-
-
-
-

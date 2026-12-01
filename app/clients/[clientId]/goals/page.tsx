@@ -1,9 +1,15 @@
 'use client';
 
+/**
+ * Client goals — UI v2. Ref 2 (ruler bars: actual vs target), ref 14 (ring
+ * pills for goal indicators). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { Plus, Target, Pencil, Archive, Check, X, TriangleAlert, Link2, UserRound, Gauge as GaugeIcon, Activity, Unlink, Save } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { getClient, getStakeholders } from '@/lib/services/clientService';
 import {
@@ -15,25 +21,17 @@ import { blankGoalForm, validateGoal, type GoalFormState } from '@/lib/validatio
 import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import { ADD_NEW, AddNewOption, AddNewButton, QuickStakeholderModal } from '@/components/forms/QuickCreate';
+import { AppShell } from '@/components/shell/Shell';
+import {
+  PageHeader, Button, IconButton, Card, Stagger, Rise, KpiCard, StatusChip, RulerBar, RingPill,
+  EmptyState, ErrorState, PageSkeleton, FormSection, FormGrid, Field, Input, Select, Textarea, Alert,
+  PRIORITY, GOAL_STATUS, tx, fmtNum, cn, motion, EASE, type Lang,
+} from '@/components/nq';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+const PAGE_TITLE = { ar: 'أهداف العميل', en: 'Client goals' };
 
-const PRIORITY_OPTIONS: { value: GoalPriority; ar: string; en: string; color: string; bg: string }[] = [
-  { value: 'critical', ar: 'حرج',   en: 'Critical', color: '#dc2626', bg: '#fee2e2' },
-  { value: 'high',     ar: 'عالي',  en: 'High',     color: '#ea580c', bg: '#ffedd5' },
-  { value: 'medium',   ar: 'متوسط', en: 'Medium',   color: '#d97706', bg: '#fef3c7' },
-  { value: 'low',      ar: 'منخفض', en: 'Low',      color: '#64748b', bg: '#f1f5f9' },
-];
-
-const STATUS_OPTIONS: { value: GoalStatus; ar: string; en: string; bg: string; color: string }[] = [
-  { value: 'draft',        ar: 'مسودة',       en: 'Draft',        bg: '#f1f5f9', color: '#475569' },
-  { value: 'active',       ar: 'نشط',          en: 'Active',       bg: '#dcfce7', color: '#15803d' },
-  { value: 'under_review', ar: 'قيد المراجعة', en: 'Under Review', bg: '#dbeafe', color: '#1d4ed8' },
-  { value: 'achieved',     ar: 'محقق',         en: 'Achieved',     bg: '#ede9fe', color: '#7c3aed' },
-  { value: 'cancelled',    ar: 'ملغى',         en: 'Cancelled',    bg: '#f1f5f9', color: '#94a3b8' },
-];
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+const PRIORITY_OPTIONS: GoalPriority[] = ['critical', 'high', 'medium', 'low'];
+const STATUS_OPTIONS: GoalStatus[] = ['draft', 'active', 'under_review', 'achieved', 'cancelled'];
 
 function getName(v: string | { ar: string; en: string } | undefined, isAr: boolean): string {
   if (!v) return '';
@@ -46,23 +44,15 @@ function calcProgress(current: number, target: number): number {
   return Math.min(100, Math.round((current / target) * 100));
 }
 
-function priorityMeta(p: string) {
-  return PRIORITY_OPTIONS.find(o => o.value === p) ?? PRIORITY_OPTIONS[2];
-}
-
-function statusMeta(s: string) {
-  return STATUS_OPTIONS.find(o => o.value === s) ?? STATUS_OPTIONS[0];
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function ClientGoalsPage() {
   const params   = useParams();
   const router   = useRouter();
   const { user, profile, isLoading, locale } = useAuth();
   const clientId = params.clientId as string;
-  const isAr     = locale === 'ar';
-  const dir      = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr     = lang === 'ar';
 
   const [client,       setClient]       = useState<Client | null>(null);
   const [goals,        setGoals]        = useState<ClientGoal[]>([]);
@@ -70,11 +60,11 @@ export default function ClientGoalsPage() {
   const [loading,      setLoading]      = useState(true);
   const [error,        setError]        = useState('');
 
-  const [showForm,   setShowForm]   = useState(false);
-  const [editGoal,   setEditGoal]   = useState<ClientGoal | null>(null);
-  const [form,       setForm]       = useState<GoalFormState>(blankGoalForm());
-  const [saving,     setSaving]     = useState(false);
-  const [formError,  setFormError]  = useState('');
+  const [showForm,  setShowForm]  = useState(false);
+  const [editGoal,  setEditGoal]  = useState<ClientGoal | null>(null);
+  const [form,      setForm]      = useState<GoalFormState>(blankGoalForm());
+  const [saving,    setSaving]    = useState(false);
+  const [formError, setFormError] = useState('');
 
   // Inline "+ add stakeholder" for the owner field
   const [addOwner, setAddOwner] = useState(false);
@@ -89,11 +79,9 @@ export default function ClientGoalsPage() {
   });
 
   // Quick-update currentValue inline
-  const [updatingId,    setUpdatingId]    = useState<string | null>(null);
-  const [quickCurrent,  setQuickCurrent]  = useState('');
-  const [quickSaving,   setQuickSaving]   = useState(false);
-
-  // ── Load ──────────────────────────────────────────────────────────────────
+  const [updatingId,   setUpdatingId]   = useState<string | null>(null);
+  const [quickCurrent, setQuickCurrent] = useState('');
+  const [quickSaving,  setQuickSaving]  = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!profile?.orgId) return;
@@ -120,8 +108,6 @@ export default function ClientGoalsPage() {
     if (!isLoading && user && profile) loadAll();
   }, [isLoading, user, profile, loadAll]);
 
-  // ── Form helpers ──────────────────────────────────────────────────────────
-
   function openCreate() {
     setEditGoal(null);
     setForm(blankGoalForm());
@@ -147,15 +133,12 @@ export default function ClientGoalsPage() {
     });
     setFormError('');
     setShowForm(true);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-
-  // ── Validate ──────────────────────────────────────────────────────────────
 
   function validate(f: GoalFormState): string {
     return validateGoal(f, stakeholders, isAr);
   }
-
-  // ── Save ──────────────────────────────────────────────────────────────────
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -196,13 +179,11 @@ export default function ClientGoalsPage() {
       setEditGoal(null);
       setGoals(await getGoals(profile!.orgId, clientId));
     } catch {
-      setFormError(isAr ? 'فشل الحفظ، حاول مرة أخرى' : 'Save failed, please retry');
+      setFormError(isAr ? 'تعذّر الحفظ، يُرجى المحاولة مرة أخرى.' : 'Save failed, please retry.');
     } finally {
       setSaving(false);
     }
   }
-
-  // ── Quick current-value update ────────────────────────────────────────────
 
   function startQuickUpdate(g: ClientGoal) {
     setUpdatingId(g.id);
@@ -210,7 +191,7 @@ export default function ClientGoalsPage() {
   }
 
   async function saveQuickUpdate(g: ClientGoal) {
-    const cv  = Number(quickCurrent);
+    const cv = Number(quickCurrent);
     if (isNaN(cv) || cv < 0) return;
     const pct = calcProgress(cv, g.targetValue ?? 0);
     setQuickSaving(true);
@@ -228,264 +209,198 @@ export default function ClientGoalsPage() {
     }
   }
 
-  // ── Archive ────────────────────────────────────────────────────────────────
-
   async function handleArchive(goalId: string) {
     if (!confirm(isAr ? 'هل تريد أرشفة هذا الهدف؟' : 'Archive this goal?')) return;
     await archiveGoal(profile!.orgId, clientId, goalId, user!.uid);
     setGoals(g => g.filter(x => x.id !== goalId));
   }
 
-  // ── Guards ─────────────────────────────────────────────────────────────────
-
-  if (isLoading || loading) return <Spinner isAr={isAr} />;
-
-  if (error || !client) return (
-    <div dir={dir} style={{ padding: 40, textAlign: 'center', color: '#dc2626' }}>
-      <p>{error || (isAr ? 'العميل غير موجود' : 'Client not found')}</p>
-      <button onClick={() => router.push('/clients')} style={{ marginTop: 16, ...btnSec }}>
-        {isAr ? '← العملاء' : '← Clients'}
-      </button>
-    </div>
-  );
-
+  const clientName = client ? getName(client.name, isAr) : '';
   const activeGoals = goals.filter(g => g.status === 'active');
+  const pctOf = (g: ClientGoal) => g.progressPercentage ?? calcProgress(g.currentValue ?? 0, g.targetValue ?? 0);
+  const avg = goals.length ? Math.round(goals.reduce((s, g) => s + pctOf(g), 0) / goals.length) : 0;
+  const unlinked = activeGoals.filter(g => !g.linkedProjectIds || g.linkedProjectIds.length === 0).length;
 
   return (
-    <div dir={dir} style={{ padding: '24px 32px', maxWidth: 960, margin: '0 auto' }}>
+    <AppShell pageTitle={PAGE_TITLE}>
+      {(isLoading || loading) && <PageSkeleton kpis={4} panels={1} />}
 
-      {/* Breadcrumb */}
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 18, fontSize: 13, color: '#64748b' }}>
-        <button onClick={() => router.push('/clients')} style={linkBtn}>
-          {isAr ? 'العملاء' : 'Clients'}
-        </button>
-        <span>/</span>
-        <button onClick={() => router.push(`/clients/${clientId}`)} style={linkBtn}>
-          {getName(client.name, isAr)}
-        </button>
-        <span>/</span>
-        <span style={{ color: 'var(--color-navy)', fontWeight: 600 }}>
-          {isAr ? 'الأهداف' : 'Goals'}
-        </span>
-      </div>
-
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: 'var(--color-navy)' }}>
-            {isAr ? 'أهداف العميل' : 'Client Goals'}
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            {isAr
-              ? `${activeGoals.length} هدف نشط — الأهداف تُوجّه كل مشروع`
-              : `${activeGoals.length} active goal(s) — goals guide every project`}
-          </p>
-        </div>
-        <button onClick={openCreate} style={btnPri}>
-          {isAr ? '+ هدف جديد' : '+ New Goal'}
-        </button>
-      </div>
-
-      {/* Goal form */}
-      {showForm && (
-        <GoalForm
-          isAr={isAr}
-          form={form} setForm={setForm}
-          stakeholders={stakeholders}
-          draft={draft}
-          onAddStakeholder={() => setAddOwner(true)}
-          formError={formError}
-          saving={saving}
-          isEdit={!!editGoal}
-          onSubmit={handleSave}
-          onCancel={() => { setShowForm(false); setEditGoal(null); setFormError(''); }}
-        />
-      )}
-
-      {addOwner && client && (
-        <QuickStakeholderModal
-          clientId={clientId}
-          clientName={getName(client.name, isAr)}
-          initialType="decision_maker"
-          title={isAr ? 'مسؤول الهدف — صاحب مصلحة جديد' : 'Goal owner — new stakeholder'}
-          onClose={() => setAddOwner(false)}
-          onCreated={(id, list) => {
-            setStakeholders(list);
-            setForm(f => ({ ...f, ownerStakeholderId: id }));
-            setAddOwner(false);
-          }}
-        />
-      )}
-
-      {/* Empty state */}
-      {goals.length === 0 && !showForm && (
-        <div style={{ textAlign: 'center', padding: '64px 20px' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>🎯</div>
-          <h3 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? 'لا توجد أهداف مسجلة لهذا العميل' : 'No goals defined for this client yet'}
-          </h3>
-          <p style={{ margin: '0 0 24px', color: '#64748b', maxWidth: 380, marginInline: 'auto', lineHeight: 1.6 }}>
-            {isAr
-              ? 'الأهداف هي الأساس الذي تُبنى عليه المشاريع — لا يمكن إنشاء مشروع بدون هدف مرتبط'
-              : 'Goals are the foundation for all projects — no project can be created without a linked goal'}
-          </p>
-          <button onClick={openCreate} style={{ ...btnPri, padding: '10px 24px', fontSize: 14 }}>
-            {isAr ? '+ إضافة أول هدف' : '+ Add First Goal'}
-          </button>
+      {!isLoading && !loading && (error || !client) && (
+        <div className="space-y-4">
+          <ErrorState lang={lang} message={error || (isAr ? 'العميل غير موجود' : 'Client not found')} onRetry={loadAll} />
+          <Button variant="secondary" onClick={() => router.push('/clients')}>{isAr ? 'العودة إلى العملاء' : 'Back to clients'}</Button>
         </div>
       )}
 
-      {/* Goals list */}
-      {goals.length > 0 && (
-        <div style={{ display: 'grid', gap: 14 }}>
-          {goals.map(g => {
-            const pMeta  = priorityMeta(g.priority);
-            const sMeta  = statusMeta(g.status);
-            const pct    = g.progressPercentage ?? calcProgress(g.currentValue ?? 0, g.targetValue ?? 0);
-            const noProjects = !g.linkedProjectIds || g.linkedProjectIds.length === 0;
-            const owner      = stakeholders.find(s => s.id === g.ownerStakeholderId);
-            const kpiName    = getName(g.kpiName, isAr);
-            const isUpdating = updatingId === g.id;
+      {!isLoading && !loading && !error && client && (
+        <>
+          <PageHeader
+            back={`/clients/${clientId}`}
+            crumbs={[
+              { label: isAr ? 'العملاء' : 'Clients', href: '/clients' },
+              { label: clientName, href: `/clients/${clientId}` },
+              { label: isAr ? 'الأهداف' : 'Goals' },
+            ]}
+            title={isAr ? 'أهداف العميل' : 'Client goals'}
+            subtitle={isAr
+              ? `${fmtNum(activeGoals.length, lang)} هدف نشط. الأهداف هي ما يوجّه كل مشروع.`
+              : `${activeGoals.length} active goal(s). Goals guide every project.`}
+            actions={<Button onClick={openCreate} icon={<Plus className="size-4" />}>{isAr ? 'هدف جديد' : 'New goal'}</Button>}
+          />
 
-            return (
-              <div key={g.id} style={{ ...card }}>
-                {/* Goal header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 10 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
-                      {/* Priority badge */}
-                      <span style={{
-                        fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 700,
-                        background: pMeta.bg, color: pMeta.color,
-                      }}>
-                        {isAr ? pMeta.ar : pMeta.en}
-                      </span>
-                      {/* Status badge */}
-                      <span style={{
-                        fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 600,
-                        background: sMeta.bg, color: sMeta.color,
-                      }}>
-                        {isAr ? sMeta.ar : sMeta.en}
-                      </span>
-                      {/* Goal name */}
-                      <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--color-navy)' }}>
-                        {getName(g.name, isAr)}
-                      </span>
-                    </div>
+          {goals.length > 0 && (
+            <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+              <KpiCard tone="feature" label={isAr ? 'إجمالي الأهداف' : 'All goals'} value={goals.length} icon={<Target className="size-4" />} />
+              <KpiCard label={isAr ? 'أهداف نشطة' : 'Active goals'} value={activeGoals.length} icon={<Activity className="size-4" />} />
+              <KpiCard label={isAr ? 'متوسط التحقق' : 'Average progress'} value={avg} unit="%" icon={<GaugeIcon className="size-4" />} />
+              <KpiCard label={isAr ? 'نشطة دون مشاريع' : 'Active, no projects'} value={unlinked} icon={<Unlink className="size-4" />}
+                hint={unlinked > 0 ? (isAr ? 'تحتاج إلى ربط مشروع' : 'Need a linked project') : undefined} />
+            </Stagger>
+          )}
 
-                    {/* Owner */}
-                    {owner && (
-                      <p style={{ margin: 0, fontSize: 12, color: '#94a3b8' }}>
-                        👤 {owner.name}
-                        {owner.role && ` — ${owner.role}`}
-                      </p>
-                    )}
-                  </div>
+          {/* Indicator pills (ref 14) */}
+          {activeGoals.length > 0 && (
+            <Stagger className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5">
+              {activeGoals.slice(0, 4).map((g, i) => (
+                <Rise key={g.id}>
+                  <RingPill value={pctOf(g)} dark={i === 0} title={tx(g.kpiName, lang) || tx(g.name, lang)}
+                    sub={`${fmtNum(g.currentValue ?? 0, lang)} / ${fmtNum(g.targetValue ?? 0, lang)} ${g.unit ?? ''}`} />
+                </Rise>
+              ))}
+            </Stagger>
+          )}
 
-                  {/* Progress % + actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                    <span style={{
-                      fontSize: 20, fontWeight: 800, lineHeight: 1,
-                      color: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                    }}>
-                      {pct}%
-                    </span>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button onClick={() => openEdit(g)} style={{ ...btnSec, padding: '4px 10px', fontSize: 11 }}>
-                        {isAr ? 'تعديل' : 'Edit'}
-                      </button>
-                      <button onClick={() => handleArchive(g.id)}
-                        title={isAr ? 'أرشفة' : 'Archive'}
-                        style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '4px 6px', fontSize: 13 }}>
-                        ×
-                      </button>
-                    </div>
-                  </div>
-                </div>
+          {showForm && (
+            <Rise className="mb-5">
+              <GoalForm
+                lang={lang}
+                form={form} setForm={setForm}
+                stakeholders={stakeholders}
+                draft={draft}
+                onAddStakeholder={() => setAddOwner(true)}
+                formError={formError}
+                saving={saving}
+                isEdit={!!editGoal}
+                onSubmit={handleSave}
+                onCancel={() => { setShowForm(false); setEditGoal(null); setFormError(''); }}
+              />
+            </Rise>
+          )}
 
-                {/* Progress bar */}
-                <div style={{ marginBottom: 10 }}>
-                  <div style={{ height: 8, background: '#e2e8f4', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{
-                      height: '100%', borderRadius: 4, transition: 'width 0.4s',
-                      background: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                      width: `${pct}%`,
-                    }} />
-                  </div>
-                </div>
+          {addOwner && client && (
+            <QuickStakeholderModal
+              clientId={clientId}
+              clientName={clientName}
+              initialType="decision_maker"
+              title={isAr ? 'مسؤول الهدف: صاحب مصلحة جديد' : 'Goal owner: new stakeholder'}
+              onClose={() => setAddOwner(false)}
+              onCreated={(id, list) => {
+                setStakeholders(list);
+                setForm(f => ({ ...f, ownerStakeholderId: id }));
+                setAddOwner(false);
+              }}
+            />
+          )}
 
-                {/* KPI row */}
-                <div style={{
-                  background: '#f8fafc', borderRadius: 8, padding: '8px 12px', marginBottom: 8,
-                  display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap',
-                }}>
-                  {kpiName && (
-                    <span style={{ fontSize: 12, fontWeight: 600, color: '#374151' }}>
-                      📊 {kpiName}
-                    </span>
-                  )}
+          {goals.length === 0 && !showForm && (
+            <Card>
+              <EmptyState lang={lang} icon={<Target className="size-6" />}
+                title={isAr ? 'لا توجد أهداف مسجلة لهذا العميل' : 'No goals defined for this client yet'}
+                body={isAr ? 'الأهداف هي الأساس الذي تُبنى عليه المشاريع، ولا يمكن إنشاء مشروع دون هدف مرتبط.' : 'Goals are the foundation for all projects; no project can be created without a linked goal.'}
+                action={<Button onClick={openCreate} icon={<Plus className="size-4" />}>{isAr ? 'إضافة أول هدف' : 'Add first goal'}</Button>} />
+            </Card>
+          )}
 
-                  {/* Inline current-value editor */}
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12, color: '#64748b' }}>
-                    <span>{isAr ? 'الحالي:' : 'Current:'}</span>
-                    {isUpdating ? (
-                      <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                        <input
-                          type="number" min={0}
-                          value={quickCurrent}
-                          onChange={e => setQuickCurrent(e.target.value)}
-                          style={{ width: 64, padding: '2px 6px', fontSize: 12, border: '1px solid var(--color-border)', borderRadius: 4 }}
-                          autoFocus
-                        />
-                        <span style={{ color: '#94a3b8' }}>{g.unit}</span>
-                        <button onClick={() => saveQuickUpdate(g)} disabled={quickSaving}
-                          style={{ ...btnPri, padding: '2px 8px', fontSize: 11 }}>
-                          {quickSaving ? '...' : '✓'}
-                        </button>
-                        <button onClick={() => setUpdatingId(null)} style={{ ...btnSec, padding: '2px 6px', fontSize: 11 }}>✕</button>
+          {goals.length > 0 && (
+            <Stagger className="grid lg:grid-cols-2 gap-4">
+              {goals.map(g => {
+                const pct        = pctOf(g);
+                const noProjects = !g.linkedProjectIds || g.linkedProjectIds.length === 0;
+                const owner      = stakeholders.find(s => s.id === g.ownerStakeholderId);
+                const kpiName    = getName(g.kpiName, isAr);
+                const isUpdating = updatingId === g.id;
+                const target     = g.targetValue ?? 0;
+                const current    = g.currentValue ?? 0;
+                const max        = Math.max(target * 1.2, current, 1);
+
+                return (
+                  <Rise key={g.id}>
+                    <Card className="h-full flex flex-col">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                            <StatusChip map={PRIORITY} value={g.priority} lang={lang} size="xs" />
+                            <StatusChip map={GOAL_STATUS} value={g.status} lang={lang} size="xs" dot={false} />
+                          </div>
+                          <h3 className="font-semibold text-[15px] leading-snug">{getName(g.name, isAr)}</h3>
+                          {owner && (
+                            <div className="flex items-center gap-1.5 text-[12px] text-ink-3 mt-1">
+                              <UserRound className="size-3.5" />{owner.name}{owner.role && ` · ${owner.role}`}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className={cn('num text-[26px] font-light leading-none me-2', pct >= 70 ? 'text-ok' : pct >= 40 ? 'text-warn' : 'text-bad')}>{fmtNum(pct, lang)}%</span>
+                          <IconButton label={isAr ? 'تعديل' : 'Edit'} className="size-8" onClick={() => openEdit(g)}><Pencil className="size-3.5" /></IconButton>
+                          <IconButton label={isAr ? 'أرشفة' : 'Archive'} variant="ghost" className="size-8 hover:text-bad" onClick={() => handleArchive(g.id)}><Archive className="size-3.5" /></IconButton>
+                        </div>
                       </div>
-                    ) : (
-                      <button onClick={() => startQuickUpdate(g)} style={{
-                        background: 'none', border: '1px dashed var(--color-border)',
-                        borderRadius: 4, padding: '1px 8px', cursor: 'pointer',
-                        fontSize: 12, color: 'var(--color-navy)', fontWeight: 600,
-                      }}>
-                        {g.currentValue ?? 0} {g.unit}
-                      </button>
-                    )}
-                    <span style={{ color: '#94a3b8' }}>
-                      / {g.targetValue ?? 0} {g.unit}
-                    </span>
-                  </div>
-                </div>
 
-                {/* No-project warning */}
-                {noProjects && g.status === 'active' && (
-                  <div style={{
-                    display: 'flex', gap: 6, alignItems: 'center', fontSize: 11,
-                    color: '#d97706', padding: '5px 10px', background: '#fef3c7', borderRadius: 6,
-                  }}>
-                    ⚠️ {isAr ? 'لا توجد مشاريع مرتبطة بهذا الهدف' : 'No projects linked to this goal'}
-                    <button
-                      onClick={() => router.push(`/projects/new?clientId=${clientId}&goalId=${g.id}`)}
-                      style={{ marginInlineStart: 6, ...linkBtn, color: '#d97706', fontSize: 11, textDecoration: 'underline' }}>
-                      {isAr ? 'ربط مشروع' : 'Link project'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                      {/* Actual vs target (ref 2) */}
+                      <div className="mt-5">
+                        <RulerBar label={kpiName || (isAr ? 'المؤشر' : 'KPI')} value={current} target={target} max={max}
+                          right={`${fmtNum(current, lang)} / ${fmtNum(target, lang)} ${g.unit ?? ''}`} />
+                      </div>
+
+                      {/* Inline current-value editor */}
+                      <div className="flex flex-wrap items-center gap-2 mt-4 rounded-inner bg-surface-2 px-3 py-2 text-[12.5px]">
+                        <span className="text-ink-3">{isAr ? 'القيمة الحالية:' : 'Current value:'}</span>
+                        {isUpdating ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <input type="number" min={0} value={quickCurrent} autoFocus
+                              onChange={e => setQuickCurrent(e.target.value)}
+                              className="h-8 w-24 rounded-full bg-surface border border-line-strong px-3 text-[12.5px] num outline-none focus:border-brand focus:ring-4 focus:ring-brand/10" />
+                            <span className="text-ink-3">{g.unit}</span>
+                            <IconButton label={isAr ? 'حفظ' : 'Save'} className="size-8 bg-brand text-white border-brand hover:text-white" disabled={quickSaving} onClick={() => saveQuickUpdate(g)}><Check className="size-3.5" /></IconButton>
+                            <IconButton label={isAr ? 'إلغاء' : 'Cancel'} variant="ghost" className="size-8" onClick={() => setUpdatingId(null)}><X className="size-3.5" /></IconButton>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => startQuickUpdate(g)}
+                            className="inline-flex items-center gap-1 h-7 px-3 rounded-full border border-dashed border-line-strong text-ink font-medium num hover:border-brand hover:text-brand transition-colors">
+                            {fmtNum(current, lang)} {g.unit}<Pencil className="size-3 opacity-60" />
+                          </button>
+                        )}
+                        <span className="text-ink-3 num">/ {fmtNum(target, lang)} {g.unit}</span>
+                      </div>
+
+                      {noProjects && g.status === 'active' && (
+                        <div className="mt-auto pt-3">
+                          <div className="flex flex-wrap items-center gap-2 rounded-inner bg-warn/10 text-warn px-3 py-2 text-[12px]">
+                            <TriangleAlert className="size-3.5" />
+                            {isAr ? 'لا توجد مشاريع مرتبطة بهذا الهدف' : 'No projects linked to this goal'}
+                            <button type="button" onClick={() => router.push(`/projects/new?clientId=${clientId}&goalId=${g.id}`)}
+                              className="ms-auto inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:no-underline">
+                              <Link2 className="size-3.5" />{isAr ? 'ربط مشروع' : 'Link project'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </Card>
+                  </Rise>
+                );
+              })}
+            </Stagger>
+          )}
+        </>
       )}
-    </div>
+    </AppShell>
   );
 }
 
-// ─── Goal Form ─────────────────────────────────────────────────────────────────
+// ─── Goal form ───────────────────────────────────────────────────────────────
 
-function GoalForm({ isAr, form, setForm, stakeholders, draft, onAddStakeholder, formError, saving, isEdit, onSubmit, onCancel }: {
-  isAr: boolean;
+function GoalForm({ lang, form, setForm, stakeholders, draft, onAddStakeholder, formError, saving, isEdit, onSubmit, onCancel }: {
+  lang: Lang;
   form: GoalFormState;
   setForm: (f: GoalFormState) => void;
   stakeholders: Stakeholder[];
@@ -497,234 +412,147 @@ function GoalForm({ isAr, form, setForm, stakeholders, draft, onAddStakeholder, 
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }) {
-  // Live progress preview
+  const isAr = lang === 'ar';
   const tv  = Number(form.targetValue)  || 0;
   const cv  = Number(form.currentValue) || 0;
   const pct = calcProgress(cv, tv);
+  const activeSH = stakeholders.filter(s => s.isActive);
 
   return (
-    <div style={{ ...card, marginBottom: 20, borderColor: 'var(--color-gold, #c9983a)', borderWidth: 1.5 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-          {isEdit ? (isAr ? 'تعديل الهدف' : 'Edit Goal') : (isAr ? 'إضافة هدف جديد' : 'Add New Goal')}
-        </h3>
-        <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', fontSize: 18 }}>✕</button>
+    <FormSection
+      title={isEdit ? (isAr ? 'تعديل الهدف' : 'Edit goal') : (isAr ? 'إضافة هدف جديد' : 'Add a new goal')}
+      subtitle={isAr ? 'لكل هدف مؤشر أداء واحد بقيمة مستهدفة، ومسؤول من أصحاب المصلحة.' : 'Each goal has one KPI with a target, and an owner from the stakeholders.'}
+      className="relative border-brand/30"
+    >
+      <div className="absolute top-4 end-4">
+        <IconButton label={isAr ? 'إغلاق' : 'Close'} variant="ghost" onClick={onCancel}><X className="size-4" /></IconButton>
       </div>
 
       <DraftNotice draft={draft} />
 
-      <form onSubmit={onSubmit}>
-
-        {/* Goal name */}
-        <div style={{ ...sectionLabel }}>{isAr ? 'اسم الهدف' : 'Goal Name'} <Required /></div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <FL label={isAr ? 'بالعربية' : 'Arabic'}>
-            <input style={iSt} value={form.nameAr} dir="rtl"
-              onChange={e => setForm({ ...form, nameAr: e.target.value })}
-              placeholder="مثال: رفع كفاءة الخدمات الصحية" />
-          </FL>
-          <FL label={isAr ? 'بالإنجليزية' : 'English'}>
-            <input style={iSt} value={form.nameEn} dir="ltr"
-              onChange={e => setForm({ ...form, nameEn: e.target.value })}
-              placeholder="e.g. Improve health services efficiency" />
-          </FL>
+      <form onSubmit={onSubmit} className="space-y-5">
+        <div>
+          <SubLabel required>{isAr ? 'اسم الهدف' : 'Goal name'}</SubLabel>
+          <FormGrid>
+            <Field label={isAr ? 'بالعربية' : 'Arabic'}>
+              <Input value={form.nameAr} dir="rtl" placeholder="مثال: رفع كفاءة الخدمات الصحية"
+                onChange={e => setForm({ ...form, nameAr: e.target.value })} />
+            </Field>
+            <Field label={isAr ? 'بالإنجليزية' : 'English'}>
+              <Input value={form.nameEn} dir="ltr" placeholder="e.g. Improve health services efficiency"
+                onChange={e => setForm({ ...form, nameEn: e.target.value })} />
+            </Field>
+          </FormGrid>
         </div>
 
-        {/* Description */}
-        <div style={{ ...sectionLabel }}>{isAr ? 'الوصف (اختياري)' : 'Description (optional)'}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <FL label={isAr ? 'بالعربية' : 'Arabic'}>
-            <textarea style={{ ...iSt, height: 64, resize: 'vertical' }} value={form.descAr} dir="rtl"
-              onChange={e => setForm({ ...form, descAr: e.target.value })} />
-          </FL>
-          <FL label={isAr ? 'بالإنجليزية' : 'English'}>
-            <textarea style={{ ...iSt, height: 64, resize: 'vertical' }} value={form.descEn} dir="ltr"
-              onChange={e => setForm({ ...form, descEn: e.target.value })} />
-          </FL>
+        <div>
+          <SubLabel>{isAr ? 'الوصف (اختياري)' : 'Description (optional)'}</SubLabel>
+          <FormGrid>
+            <Field label={isAr ? 'بالعربية' : 'Arabic'}>
+              <Textarea rows={2} value={form.descAr} dir="rtl" onChange={e => setForm({ ...form, descAr: e.target.value })} />
+            </Field>
+            <Field label={isAr ? 'بالإنجليزية' : 'English'}>
+              <Textarea rows={2} value={form.descEn} dir="ltr" onChange={e => setForm({ ...form, descEn: e.target.value })} />
+            </Field>
+          </FormGrid>
         </div>
 
-        {/* KPI name */}
-        <div style={{ ...sectionLabel }}>{isAr ? 'مؤشر الأداء (KPI)' : 'KPI Name'} <Required /></div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <FL label={isAr ? 'بالعربية' : 'Arabic'}>
-            <input style={iSt} value={form.kpiNameAr} dir="rtl"
-              onChange={e => setForm({ ...form, kpiNameAr: e.target.value })}
-              placeholder="مثال: نسبة الخدمات المرقمنة" />
-          </FL>
-          <FL label={isAr ? 'بالإنجليزية' : 'English'}>
-            <input style={iSt} value={form.kpiNameEn} dir="ltr"
-              onChange={e => setForm({ ...form, kpiNameEn: e.target.value })}
-              placeholder="e.g. Digitised services rate" />
-          </FL>
+        <div>
+          <SubLabel required>{isAr ? 'مؤشر الأداء (KPI)' : 'KPI name'}</SubLabel>
+          <FormGrid>
+            <Field label={isAr ? 'بالعربية' : 'Arabic'}>
+              <Input value={form.kpiNameAr} dir="rtl" placeholder="مثال: نسبة الخدمات المرقمنة"
+                onChange={e => setForm({ ...form, kpiNameAr: e.target.value })} />
+            </Field>
+            <Field label={isAr ? 'بالإنجليزية' : 'English'}>
+              <Input value={form.kpiNameEn} dir="ltr" placeholder="e.g. Digitised services rate"
+                onChange={e => setForm({ ...form, kpiNameEn: e.target.value })} />
+            </Field>
+          </FormGrid>
         </div>
 
-        {/* KPI values row */}
-        <div style={{ ...sectionLabel }}>{isAr ? 'قيم المؤشر' : 'KPI Values'}</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <FL label={isAr ? 'القيمة المستهدفة' : 'Target Value'} required>
-            <input type="number" min={0.01} step="any" style={iSt} value={form.targetValue}
-              onChange={e => setForm({ ...form, targetValue: e.target.value })}
-              placeholder="100" />
-          </FL>
-          <FL label={isAr ? 'القيمة الحالية' : 'Current Value'} required>
-            <input type="number" min={0} step="any" style={iSt} value={form.currentValue}
-              onChange={e => setForm({ ...form, currentValue: e.target.value })}
-              placeholder="0" />
-          </FL>
-          <FL label={isAr ? 'الوحدة' : 'Unit'}>
-            <input style={iSt} value={form.unit}
-              onChange={e => setForm({ ...form, unit: e.target.value })}
-              placeholder="% / SAR M / days" />
-          </FL>
+        <div>
+          <SubLabel>{isAr ? 'قيم المؤشر' : 'KPI values'}</SubLabel>
+          <FormGrid cols={3}>
+            <Field label={isAr ? 'القيمة المستهدفة' : 'Target value'} required>
+              <Input type="number" min={0.01} step="any" value={form.targetValue} placeholder="100"
+                onChange={e => setForm({ ...form, targetValue: e.target.value })} />
+            </Field>
+            <Field label={isAr ? 'القيمة الحالية' : 'Current value'} required>
+              <Input type="number" min={0} step="any" value={form.currentValue} placeholder="0"
+                onChange={e => setForm({ ...form, currentValue: e.target.value })} />
+            </Field>
+            <Field label={isAr ? 'الوحدة' : 'Unit'}>
+              <Input value={form.unit} placeholder="% / SAR M / days" onChange={e => setForm({ ...form, unit: e.target.value })} />
+            </Field>
+          </FormGrid>
         </div>
 
-        {/* Live progress preview */}
         {tv > 0 && (
-          <div style={{ marginBottom: 16, padding: '10px 14px', background: '#f8fafc', borderRadius: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 5 }}>
-              <span style={{ color: '#64748b' }}>{isAr ? 'التقدم المحسوب:' : 'Calculated progress:'}</span>
-              <span style={{ fontWeight: 700, color: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626' }}>
-                {pct}%
-              </span>
+          <div className="rounded-inner bg-surface-2 px-4 py-3">
+            <div className="flex justify-between text-[12px] mb-2">
+              <span className="text-ink-3">{isAr ? 'التقدم المحسوب:' : 'Calculated progress:'}</span>
+              <span className={cn('num font-semibold', pct >= 70 ? 'text-ok' : pct >= 40 ? 'text-warn' : 'text-bad')}>{fmtNum(pct, lang)}%</span>
             </div>
-            <div style={{ height: 6, background: '#e2e8f4', borderRadius: 3, overflow: 'hidden' }}>
-              <div style={{
-                height: '100%', borderRadius: 3,
-                background: pct >= 70 ? '#15803d' : pct >= 40 ? '#d97706' : '#dc2626',
-                width: `${pct}%`, transition: 'width 0.3s',
-              }} />
+            <div className="h-2 rounded-full bg-surface-3 overflow-hidden">
+              <motion.div animate={{ width: `${pct}%` }} transition={{ duration: 0.4, ease: EASE }}
+                className={cn('h-full rounded-full', pct >= 70 ? 'bg-ok' : pct >= 40 ? 'bg-warn' : 'bg-bad')} />
             </div>
           </div>
         )}
 
-        {/* Classification row */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginBottom: 16 }}>
-          <FL label={isAr ? 'الأولوية' : 'Priority'}>
-            <select style={iSt} value={form.priority}
-              onChange={e => setForm({ ...form, priority: e.target.value as GoalPriority })}>
-              {PRIORITY_OPTIONS.map(p => (
-                <option key={p.value} value={p.value}>{isAr ? p.ar : p.en}</option>
-              ))}
-            </select>
-          </FL>
-          <FL label={isAr ? 'الحالة' : 'Status'}>
-            <select style={iSt} value={form.status}
-              onChange={e => setForm({ ...form, status: e.target.value as GoalStatus })}>
-              {STATUS_OPTIONS.map(s => (
-                <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>
-              ))}
-            </select>
-          </FL>
-          <FL label={isAr ? 'المسؤول' : 'Goal Owner'} required>
-            <select style={{
-              ...iSt,
-              borderColor: !form.ownerStakeholderId ? 'var(--color-border)' : undefined,
-            }} value={form.ownerStakeholderId}
+        <FormGrid cols={3}>
+          <Field label={isAr ? 'الأولوية' : 'Priority'}>
+            <Select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value as GoalPriority })}>
+              {PRIORITY_OPTIONS.map(p => <option key={p} value={p}>{PRIORITY[p][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الحالة' : 'Status'}>
+            <Select value={form.status} onChange={e => setForm({ ...form, status: e.target.value as GoalStatus })}>
+              {STATUS_OPTIONS.map(s => <option key={s} value={s}>{GOAL_STATUS[s][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'المسؤول' : 'Goal owner'} required>
+            <Select value={form.ownerStakeholderId}
               onChange={e => {
                 if (e.target.value === ADD_NEW) { onAddStakeholder(); return; }
                 setForm({ ...form, ownerStakeholderId: e.target.value });
               }}>
-              <option value="">{isAr ? '— اختر من أصحاب المصلحة —' : '— Select from stakeholders —'}</option>
-              {stakeholders.filter(s => s.isActive).map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.name}{s.isDecisionMaker ? (isAr ? ' ⭐' : ' ⭐') : ''}
-                </option>
+              <option value="">{isAr ? 'اختر من أصحاب المصلحة' : 'Select from stakeholders'}</option>
+              {activeSH.map(s => (
+                <option key={s.id} value={s.id}>{s.name}{s.isDecisionMaker ? ' ⭐' : ''}</option>
               ))}
               <AddNewOption isAr={isAr} label={isAr ? 'إضافة صاحب مصلحة جديد…' : 'Add new stakeholder…'} />
-            </select>
-            {stakeholders.filter(s => s.isActive).length === 0 && (
-              <AddNewButton isAr={isAr} onClick={onAddStakeholder}
-                label={isAr ? 'إضافة صاحب مصلحة الآن' : 'Add a stakeholder now'}
-                style={{ marginTop: 6, padding: '4px 10px', fontSize: 11 }} />
+            </Select>
+            {activeSH.length === 0 && (
+              <div className="mt-2">
+                <AddNewButton isAr={isAr} onClick={onAddStakeholder} label={isAr ? 'إضافة صاحب مصلحة الآن' : 'Add a stakeholder now'} />
+              </div>
             )}
-          </FL>
-        </div>
+          </Field>
+        </FormGrid>
 
-        {formError && (
-          <div style={{ padding: '8px 12px', background: '#fef2f2', borderRadius: 6, fontSize: 12, color: '#dc2626', marginBottom: 12 }}>
-            ⚠️ {formError}
-          </div>
-        )}
+        {formError && <Alert tone="bad" icon={<TriangleAlert className="size-4" />}>{formError}</Alert>}
 
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="submit" disabled={saving} style={{ ...btnPri, opacity: saving ? 0.6 : 1 }}>
+        <div className="flex flex-wrap items-center gap-2 pt-5 border-t border-line">
+          <Button type="submit" loading={saving} icon={<Save className="size-4" />}>
             {saving
-              ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...')
-              : isEdit
-                ? (isAr ? '✓ حفظ التعديلات' : '✓ Save Changes')
-                : (isAr ? '✓ إضافة الهدف' : '✓ Add Goal')}
-          </button>
+              ? (isAr ? 'جارٍ الحفظ…' : 'Saving…')
+              : isEdit ? (isAr ? 'حفظ التعديلات' : 'Save changes') : (isAr ? 'إضافة الهدف' : 'Add goal')}
+          </Button>
           <SaveDraftButton draft={draft} />
-          <button type="button" onClick={onCancel} style={btnSec}>
-            {isAr ? 'إلغاء' : 'Cancel'}
-          </button>
+          <Button type="button" variant="ghost" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
         </div>
       </form>
-    </div>
+    </FormSection>
   );
 }
 
-// ─── Helper components ─────────────────────────────────────────────────────────
-
-function Required() {
-  return <span style={{ color: '#dc2626', marginInlineStart: 2 }}>*</span>;
-}
-
-function FL({ label, children, required }: {
-  label: string; children: React.ReactNode; required?: boolean;
-}) {
+function SubLabel({ children, required }: { children: React.ReactNode; required?: boolean }) {
   return (
-    <div>
-      <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 4 }}>
-        {label}{required && <span style={{ color: '#dc2626' }}> *</span>}
-      </label>
-      {children}
+    <div className="flex items-center gap-1 text-[12.5px] font-semibold text-ink mb-2">
+      {children}{required && <span className="text-bad">*</span>}
     </div>
   );
 }
 
-function Spinner({ isAr }: { isAr: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8', fontSize: 14 }}>{isAr ? 'جار التحميل...' : 'Loading...'}</span>
-    </div>
-  );
-}
-
-// ─── Styles ────────────────────────────────────────────────────────────────────
-
-const card: React.CSSProperties = {
-  background: 'var(--color-bg-card, #fff)',
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 12, padding: 18,
-  boxShadow: '0 1px 4px rgba(15,31,61,0.06)',
-};
-
-const iSt: React.CSSProperties = {
-  width: '100%', padding: '7px 10px', fontSize: 13,
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 7, background: '#fff', color: 'var(--color-navy, #0f1f3d)',
-  outline: 'none', boxSizing: 'border-box',
-};
-
-const sectionLabel: React.CSSProperties = {
-  fontSize: 12, fontWeight: 700, color: 'var(--color-navy, #0f1f3d)',
-  marginBottom: 8, display: 'flex', alignItems: 'center', gap: 2,
-};
-
-const btnPri: React.CSSProperties = {
-  padding: '8px 18px', fontSize: 13, fontWeight: 600,
-  background: 'var(--color-navy, #0f1f3d)', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};
-
-const btnSec: React.CSSProperties = {
-  padding: '8px 18px', fontSize: 13, fontWeight: 500,
-  background: 'transparent', color: 'var(--color-navy, #0f1f3d)',
-  border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 8, cursor: 'pointer',
-};
-
-const linkBtn: React.CSSProperties = {
-  background: 'none', border: 'none', cursor: 'pointer',
-  color: '#64748b', fontSize: 13, padding: 0,
-};

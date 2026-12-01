@@ -1,93 +1,95 @@
 'use client';
+
+/**
+ * Organization import — UI v2. Form sections + alert, ref 4 (dark sub-nav).
+ * The import itself is not built yet; this page lists what it will accept.
+ */
+
 export const dynamic = 'force-dynamic';
+
 import React from 'react';
-import Link from 'next/link';
-import { AppShell } from '@/components/layout/AppShell';
+import { Network, FolderKanban, Rocket, Users2, Timer, Handshake, Construction, Plus, FileSpreadsheet } from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
+import { OrgTabs } from '@/components/org/OrgTabs';
 import { useAuth } from '@/lib/auth/AuthContext';
+import {
+  PageHeader, FormSection, Alert, Button, Chip, IconTile, Stagger, Rise, type Lang,
+} from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'استيراد البيانات', en: 'Import Data' };
 
 const IMPORT_TYPES = [
-  { icon: '🏢', ar: 'الهيكل التنظيمي', en: 'Organization Hierarchy', formats: 'Excel / CSV', note_ar: 'الاسم، النوع، الجهة الأم، الرمز', note_en: 'Name, Type, Parent, Code' },
-  { icon: '📁', ar: 'المشاريع', en: 'Projects', formats: 'Excel / CSV', note_ar: 'اسم المشروع، الحالة، PM، التواريخ، الميزانية', note_en: 'Project name, Status, PM, Dates, Budget' },
-  { icon: '🚀', ar: 'المبادرات الاستراتيجية', en: 'Strategic Initiatives', formats: 'Excel / CSV', note_ar: 'الاسم، الهدف المرتبط، المالك', note_en: 'Name, Linked Objective, Owner' },
-  { icon: '🏛️', ar: 'اللجان وأعضاؤها', en: 'Committees & Members', formats: 'Excel / CSV', note_ar: 'اسم اللجنة، النوع، الرئيس، الأعضاء', note_en: 'Committee name, Type, Chair, Members' },
-  { icon: '📋', ar: 'سياسات SLA', en: 'SLA Policies', formats: 'Excel / CSV', note_ar: 'العنوان، وقت الاستجابة، وقت الحل', note_en: 'Title, Response time, Resolution time' },
-  { icon: '🤝', ar: 'الموردون والشركاء', en: 'Vendors & Partners', formats: 'Excel / CSV', note_ar: 'الاسم، السجل التجاري، التصنيفات', note_en: 'Name, CR No., Categories' },
+  { Icon: Network,      ar: 'الهيكل التنظيمي',         en: 'Organization hierarchy', formats: 'Excel / CSV', note_ar: 'الاسم، النوع، الجهة الأم، الرمز',                 note_en: 'Name, type, parent, code' },
+  { Icon: FolderKanban, ar: 'المشاريع',                 en: 'Projects',               formats: 'Excel / CSV', note_ar: 'اسم المشروع، الحالة، مدير المشروع، التواريخ، الميزانية', note_en: 'Project name, status, PM, dates, budget' },
+  { Icon: Rocket,       ar: 'المبادرات الاستراتيجية',   en: 'Strategic initiatives',  formats: 'Excel / CSV', note_ar: 'الاسم، الهدف المرتبط، المالك',                    note_en: 'Name, linked objective, owner' },
+  { Icon: Users2,       ar: 'اللجان وأعضاؤها',          en: 'Committees & members',   formats: 'Excel / CSV', note_ar: 'اسم اللجنة، النوع، الرئيس، الأعضاء',              note_en: 'Committee name, type, chair, members' },
+  { Icon: Timer,        ar: 'سياسات SLA',               en: 'SLA policies',           formats: 'Excel / CSV', note_ar: 'العنوان، وقت الاستجابة، وقت الحل',                note_en: 'Title, response time, resolution time' },
+  { Icon: Handshake,    ar: 'الموردون والشركاء',        en: 'Vendors & partners',     formats: 'Excel / CSV', note_ar: 'الاسم، السجل التجاري، التصنيفات',                 note_en: 'Name, CR number, categories' },
+];
+
+const MANUAL = [
+  { href: '/organization/structure',  ar: 'إضافة جهة',          en: 'Add unit' },
+  { href: '/organization/committees', ar: 'إضافة لجنة',         en: 'Add committee' },
+  { href: '/organization/vendors',    ar: 'إضافة مورد',         en: 'Add vendor' },
+  { href: '/organization/sla',        ar: 'إضافة اتفاقية SLA', en: 'Add SLA policy' },
 ];
 
 export default function ImportPage() {
   const { locale } = useAuth();
-  const isAr = locale === 'ar';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
   return (
     <AppShell pageTitle={PAGE_TITLE}>
-      <div dir={isAr ? 'rtl' : 'ltr'} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', gap: 6 }}>
-          <Link href="/organization" style={{ color: 'inherit', textDecoration: 'none' }}>{isAr ? 'ملف المنظمة' : 'Organization'}</Link>
-          <span>›</span><span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>{isAr ? 'استيراد البيانات' : 'Import Data'}</span>
-        </div>
+      <PageHeader
+        title={isAr ? 'استيراد البيانات' : 'Data import'}
+        subtitle={isAr
+          ? 'يمكنك استيراد بيانات المنظمة من ملفات Excel أو CSV. ستتوفر هذه الميزة قريبًا، ويمكن حاليًا إضافة البيانات يدويًا من كل صفحة.'
+          : 'You can import organizational data from Excel or CSV files. This feature is coming soon; for now, data can be added manually from each section.'}
+      />
+      <OrgTabs lang={lang} />
 
-        {/* Header */}
-        <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 14, padding: '22px 26px', borderTop: '3px solid var(--gold-border)' }}>
-          <h2 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 800, color: 'var(--navy-mid)' }}>
-            {isAr ? '📥 استيراد البيانات' : '📥 Data Import'}
-          </h2>
-          <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--color-text-muted)', lineHeight: 1.7 }}>
-            {isAr
-              ? 'يمكنك استيراد بيانات المنظمة من ملفات Excel أو CSV. هذه الميزة ستتوفر قريباً. في الوقت الحالي، يمكن إضافة البيانات يدويًا من كل صفحة.'
-              : 'You can import organizational data from Excel or CSV files. This feature is coming soon. For now, data can be added manually from each section page.'}
-          </p>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '7px 14px', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 8, fontSize: 12, color: '#92400e' }}>
-            🚧 {isAr ? 'هذه الميزة قيد التطوير — قريباً' : 'This feature is under development — coming soon'}
-          </div>
-        </div>
+      <Stagger className="space-y-4">
+        <Rise>
+          <Alert tone="warn" icon={<Construction className="size-4" />}>
+            <strong>{isAr ? 'هذه الميزة قيد التطوير' : 'This feature is under development'}</strong>
+            {' · '}{isAr ? 'ستتاح قريبًا.' : 'Coming soon.'}
+          </Alert>
+        </Rise>
 
-        {/* Supported import types */}
-        <div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>
-            {isAr ? 'أنواع البيانات المدعومة (مستقبلاً):' : 'Supported import types (upcoming):'}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-            {IMPORT_TYPES.map((item, i) => (
-              <div key={i} style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 12, padding: '16px 18px', opacity: 0.8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                  <span style={{ fontSize: 22 }}>{item.icon}</span>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)' }}>{isAr ? item.ar : item.en}</div>
-                    <div style={{ fontSize: 10, color: 'var(--color-text-muted)', fontFamily: 'monospace' }}>{item.formats}</div>
+        <Rise>
+          <FormSection step={1} title={isAr ? 'أنواع البيانات المدعومة مستقبلًا' : 'Supported import types (upcoming)'}
+            subtitle={isAr ? 'الحقول المتوقعة في كل ملف' : 'The fields each file is expected to contain'}>
+            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+              {IMPORT_TYPES.map((item, i) => (
+                <div key={i} className="rounded-inner border border-dashed border-line-strong bg-surface-2/60 p-4">
+                  <div className="flex items-center gap-3">
+                    <IconTile size={38} tone="neutral"><item.Icon className="size-4" /></IconTile>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-[13.5px] truncate">{isAr ? item.ar : item.en}</div>
+                      <Chip size="xs" className="mt-1" icon={<FileSpreadsheet className="size-3" />}>{item.formats}</Chip>
+                    </div>
                   </div>
+                  <div className="text-[11.5px] text-ink-3 mt-3 leading-relaxed">
+                    {isAr ? 'الحقول: ' : 'Fields: '}<span className="text-ink-2">{isAr ? item.note_ar : item.note_en}</span>
+                  </div>
+                  <div className="mt-3 h-1.5 rounded-full hatch border border-line" aria-hidden />
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--color-text-muted)', lineHeight: 1.6 }}>
-                  {isAr
-                    ? <>الحقول: <span style={{ color: 'var(--color-text-secondary)' }}>{item.note_ar}</span></>
-                    : <>Fields: <span style={{ color: 'var(--color-text-secondary)' }}>{item.note_en}</span></>}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+              ))}
+            </div>
+          </FormSection>
+        </Rise>
 
-        {/* Manual add links */}
-        <div className="card" style={{ padding: '18px 22px' }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>
-            {isAr ? '✏️ إضافة يدوية (متاح الآن)' : '✏️ Manual Entry (available now)'}
-          </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            {[
-              { href: '/organization/structure',  ar: '+ إضافة جهة',          en: '+ Add Entity' },
-              { href: '/organization/committees', ar: '+ إضافة لجنة',         en: '+ Add Committee' },
-              { href: '/organization/vendors',    ar: '+ إضافة مورد',         en: '+ Add Vendor' },
-              { href: '/organization/sla',        ar: '+ إضافة اتفاقية SLA', en: '+ Add SLA Policy' },
-            ].map(l => (
-              <Link key={l.href} href={l.href} style={{ padding: '7px 16px', background: 'var(--color-bg)', color: 'var(--navy-mid)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none', transition: 'all .15s' }}
-                onMouseEnter={e => { (e.currentTarget as HTMLAnchorElement).style.borderColor = 'var(--gold-border)'; (e.currentTarget as HTMLAnchorElement).style.background = 'var(--gold-glow)'; }}
-                onMouseLeave={e => { (e.currentTarget as HTMLAnchorElement).style.borderColor = 'var(--color-border)'; (e.currentTarget as HTMLAnchorElement).style.background = 'var(--color-bg)'; }}>
-                {isAr ? l.ar : l.en}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </div>
+        <Rise>
+          <FormSection step={2} title={isAr ? 'الإضافة اليدوية (متاحة الآن)' : 'Manual entry (available now)'}
+            subtitle={isAr ? 'أضف السجلات مباشرة من صفحة كل قسم' : 'Add records directly from each section page'}>
+            <div className="flex flex-wrap gap-2">
+              {MANUAL.map(l => (
+                <Button key={l.href} variant="secondary" href={l.href} icon={<Plus className="size-4" />}>{isAr ? l.ar : l.en}</Button>
+              ))}
+            </div>
+          </FormSection>
+        </Rise>
+      </Stagger>
     </AppShell>
   );
 }

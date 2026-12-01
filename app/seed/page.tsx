@@ -1,25 +1,37 @@
 'use client';
 
+/**
+ * Demo seed — UI v2. Form sections, alerts and a progress bar for the seed run.
+ */
+
 export const dynamic = 'force-dynamic';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  Building2, UserRound, Target, Gavel, BarChart3, Rocket, ClipboardList, ShieldAlert, TrendingUp,
+  Ban, FolderOpen, TriangleAlert, CheckCircle2, XCircle, Lock, Info, Sprout, RotateCw, Home, FolderKanban,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { runSeed, getExistingCounts, type SeedProgress } from '@/lib/services/seedService';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from '@/components/shell/Shell';
+import {
+  PageHeader, FormSection, Alert, Button, Chip, IconTile, Stagger, Rise, Spinner, EmptyState, motion, EASE, fmtNum, cn,
+  type Lang,
+} from '@/components/nq';
 
 // ─── Seed plan (for preview) ──────────────────────────────────────────────────
 
 const SEED_PLAN = [
-  { icon: '🏢', label: { ar: 'عملاء',            en: 'Clients' },           count: 3 },
-  { icon: '👤', label: { ar: 'أصحاب مصلحة',      en: 'Stakeholders' },      count: 6 },
-  { icon: '🎯', label: { ar: 'أهداف العملاء',     en: 'Client Goals' },      count: 6 },
-  { icon: '⚡', label: { ar: 'قرارات',            en: 'Decisions' },         count: 3 },
-  { icon: '📊', label: { ar: 'أهداف استراتيجية',  en: 'Objectives' },        count: 5 },
-  { icon: '🚀', label: { ar: 'مبادرات',           en: 'Initiatives' },       count: 4 },
-  { icon: '📋', label: { ar: 'مشاريع',            en: 'Projects' },          count: 4 },
-  { icon: '⚠️', label: { ar: 'مخاطر',             en: 'Risks' },             count: 3 },
-  { icon: '📈', label: { ar: 'فوائد ومنافع',      en: 'Benefits' },          count: 3 },
+  { Icon: Building2,     label: { ar: 'عملاء',           en: 'Clients' },      count: 3 },
+  { Icon: UserRound,     label: { ar: 'أصحاب مصلحة',     en: 'Stakeholders' }, count: 6 },
+  { Icon: Target,        label: { ar: 'أهداف العملاء',    en: 'Client goals' }, count: 6 },
+  { Icon: Gavel,         label: { ar: 'قرارات',           en: 'Decisions' },    count: 3 },
+  { Icon: BarChart3,     label: { ar: 'أهداف استراتيجية', en: 'Objectives' },   count: 5 },
+  { Icon: Rocket,        label: { ar: 'مبادرات',          en: 'Initiatives' },  count: 4 },
+  { Icon: ClipboardList, label: { ar: 'مشاريع',           en: 'Projects' },     count: 4 },
+  { Icon: ShieldAlert,   label: { ar: 'مخاطر',            en: 'Risks' },        count: 3 },
+  { Icon: TrendingUp,    label: { ar: 'فوائد ومنافع',     en: 'Benefits' },     count: 3 },
 ];
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -27,7 +39,8 @@ const SEED_PLAN = [
 export default function SeedPage() {
   const { user, profile, isLoading, locale } = useAuth();
   const router = useRouter();
-  const isAr = locale === 'ar';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
   const dir  = isAr ? 'rtl' : 'ltr';
 
   const [counts,   setCounts]   = useState<Record<string, number> | null>(null);
@@ -71,300 +84,181 @@ export default function SeedPage() {
 
   // ── Guards ─────────────────────────────────────────────────────────────────
 
-  if (isLoading) return <Spinner isAr={isAr} />;
+  if (isLoading) {
+    return (
+      <div className="min-h-[300px] grid place-items-center" dir={dir}>
+        <span className="inline-flex items-center gap-2 text-[13px] text-ink-3"><Spinner />{isAr ? 'جارٍ التحميل…' : 'Loading…'}</span>
+      </div>
+    );
+  }
 
   if (!canSeed) {
     return (
-      <div dir={dir} style={{ padding: 40, textAlign: 'center', maxWidth: 480, margin: '60px auto' }}>
-        <div style={{ fontSize: 44, marginBottom: 16 }}>🔒</div>
-        <h2 style={{ color: 'var(--color-navy)', margin: '0 0 8px' }}>
-          {isAr ? 'وصول مقيَّد' : 'Restricted Access'}
-        </h2>
-        <p style={{ color: '#64748b', marginBottom: 24 }}>
-          {isAr
-            ? 'هذه الصفحة متاحة لمديري النظام فقط'
-            : 'This page is available to system administrators only'}
-        </p>
-        <button onClick={() => router.push('/dashboard')} style={btnPrimary}>
-          {isAr ? 'العودة للرئيسية' : 'Back to Dashboard'}
-        </button>
+      <div dir={dir} className="min-h-screen grid place-items-center px-4">
+        <div className="w-full max-w-md rounded-card bg-surface border border-line/70 shadow-card p-6">
+          <EmptyState lang={lang} icon={<Lock className="size-6" />}
+            title={isAr ? 'وصول مقيَّد' : 'Restricted access'}
+            body={isAr ? 'هذه الصفحة متاحة لمديري النظام فقط.' : 'This page is available to system administrators only.'}
+            action={<Button onClick={() => router.push('/dashboard')} icon={<Home className="size-4" />}>{isAr ? 'العودة إلى الرئيسية' : 'Back to dashboard'}</Button>} />
+        </div>
       </div>
     );
   }
 
   const alreadyHasData = counts && Object.values(counts).some(v => v > 0);
+  const pct = progress && progress.total > 0 ? (progress.done / progress.total) * 100 : 0;
 
   return (
     <AppShell pageTitle={{ ar: 'البيانات التجريبية', en: 'Seed Data' }}>
-    <div dir={dir} style={{ padding: '32px', maxWidth: 760, margin: '0 auto' }}>
+      <PageHeader
+        back="/dashboard"
+        crumbs={[{ label: isAr ? 'الرئيسية' : 'Dashboard', href: '/dashboard' }, { label: isAr ? 'بيانات تجريبية' : 'Demo seed data' }]}
+        title={isAr ? 'بيانات تجريبية' : 'Demo seed data'}
+        subtitle={isAr ? 'يملأ قاعدة البيانات ببيانات نموذجية لاختبار المنصة وعرضها.' : 'Populates the database with sample data for testing and demo purposes.'}
+      />
 
-      {/* Header */}
-      <div style={{ marginBottom: 20 }}>
-        <button onClick={() => router.push('/dashboard')} style={linkBtn}>
-          ← {isAr ? 'الرئيسية' : 'Dashboard'}
-        </button>
-        <h1 style={{ margin: '8px 0 4px', fontSize: 22, fontWeight: 800, color: 'var(--color-navy)' }}>
-          {isAr ? 'بيانات تجريبية' : 'Demo Seed Data'}
-        </h1>
-        <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-          {isAr
-            ? 'يملأ قاعدة البيانات ببيانات نموذجية لاختبار وعرض المنصة'
-            : 'Populates the database with sample data for testing and demo purposes'}
-        </p>
-      </div>
-
-      {/* ── Sprint 1M: Prominent DEMO-ONLY warning ── */}
-      <div style={{
-        background: '#fef2f2', border: '2px solid #fca5a5',
-        borderRadius: 12, padding: '16px 20px', marginBottom: 20,
-        display: 'flex', gap: 14, alignItems: 'flex-start',
-      }}>
-        <span style={{ fontSize: 24, flexShrink: 0 }}>🚫</span>
-        <div>
-          <p style={{ margin: '0 0 6px', fontSize: 14, fontWeight: 800, color: '#dc2626' }}>
-            {isAr ? 'بيانات تجريبية فقط — لا تستخدم في بيئة الإنتاج' : 'Demo data only — do not use for production'}
-          </p>
-          <p style={{ margin: 0, fontSize: 12, color: '#991b1b', lineHeight: 1.7 }}>
+      <Stagger className="space-y-4 max-w-3xl">
+        {/* ── Sprint 1M: Prominent DEMO-ONLY warning ── */}
+        <Rise>
+          <Alert tone="bad" icon={<Ban className="size-4" />} className="border-2">
+            <strong className="block text-[13.5px] mb-1">{isAr ? 'بيانات تجريبية فقط — لا تُستخدم في بيئة الإنتاج' : 'Demo data only — do not use for production'}</strong>
             {isAr
-              ? 'هذه البيانات نموذجية وهمية لأغراض الاختبار والعرض. بيانات مؤسستك الحقيقية يجب إدخالها يدوياً أو استيرادها عبر الأداة المخصصة.'
+              ? 'هذه البيانات نموذجية وهمية لأغراض الاختبار والعرض. يجب إدخال بيانات مؤسستك الحقيقية يدويًا أو استيرادها عبر الأداة المخصصة.'
               : 'This is fictional sample data for testing and demo purposes only. Your real organization data must be entered manually or imported via the dedicated import tool.'}
-          </p>
-        </div>
-      </div>
+          </Alert>
+        </Rise>
 
-      {/* ── Sprint 1M: Classification separation note ── */}
-      <div style={{
-        background: '#eff6ff', border: '1px solid #93c5fd',
-        borderRadius: 10, padding: '12px 16px', marginBottom: 20,
-        fontSize: 12, color: '#1d4ed8', lineHeight: 1.7,
-      }}>
-        <strong>{isAr ? '📂 تصنيف البيانات التجريبية:' : '📂 Demo data classification:'}</strong>
-        <ul style={{ margin: '6px 0 0', paddingInlineStart: 18 }}>
-          <li>
-            {isAr
-              ? '⚙️ مشاريع العملاء (client_engagement): نماذج تنفيذية وهمية للعملاء — مصدر: seed'
-              : '⚙️ Client engagement projects: fictional implementation samples — source: seed'}
-          </li>
-          <li>
-            {isAr
-              ? '📁 محفظة المشاريع (portfolio_project): ستُضاف لاحقاً عبر الاستيراد من Excel/CSV'
-              : '📁 Portfolio projects: will be added later via Excel/CSV import — not included in this seed'}
-          </li>
-        </ul>
-      </div>
+        {/* ── Sprint 1M: Classification separation note ── */}
+        <Rise>
+          <Alert tone="info" icon={<FolderOpen className="size-4" />}>
+            <strong>{isAr ? 'تصنيف البيانات التجريبية:' : 'Demo data classification:'}</strong>
+            <ul className="list-disc ps-4 mt-1.5 space-y-0.5">
+              <li>{isAr ? 'مشاريع العملاء (client_engagement): نماذج تنفيذية وهمية للعملاء — المصدر: seed' : 'Client engagement projects: fictional implementation samples — source: seed'}</li>
+              <li>{isAr ? 'محفظة المشاريع (portfolio_project): تُضاف لاحقًا عبر الاستيراد من Excel/CSV' : 'Portfolio projects: will be added later via Excel/CSV import — not included in this seed'}</li>
+            </ul>
+          </Alert>
+        </Rise>
 
-      {/* Existing data warning */}
-      {alreadyHasData && (
-        <div style={{
-          ...card, marginBottom: 16,
-          background: '#fef3c7', borderColor: '#fbbf24',
-        }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <span style={{ fontSize: 18 }}>⚠️</span>
-            <div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 600, color: '#92400e' }}>
-                {isAr ? 'توجد بيانات بالفعل' : 'Data already exists'}
-              </p>
-              <p style={{ margin: '4px 0 0', fontSize: 12, color: '#78350f' }}>
-                {isAr
-                  ? 'الـ seed آمن للتشغيل مرة أخرى — يتحقق من التكرار ويتخطى الموجود'
-                  : 'The seed is safe to re-run — it checks for duplicates and skips existing records'}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+        {/* Existing data warning */}
+        {alreadyHasData && (
+          <Rise>
+            <Alert tone="warn" icon={<TriangleAlert className="size-4" />}>
+              <strong className="block">{isAr ? 'توجد بيانات بالفعل' : 'Data already exists'}</strong>
+              {isAr ? 'يمكن إعادة التشغيل بأمان؛ إذ يتحقق الإجراء من التكرار ويتخطى السجلات الموجودة.' : 'The seed is safe to re-run — it checks for duplicates and skips existing records.'}
+            </Alert>
+          </Rise>
+        )}
 
-      {/* Existing counts */}
-      {counts && (
-        <div style={{ ...card, marginBottom: 20 }}>
-          <h3 style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? 'الداتا الحالية' : 'Current Data'}
-          </h3>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            {Object.entries(counts).map(([key, val]) => (
-              <div key={key} style={{
-                padding: '6px 12px', borderRadius: 8,
-                background: val > 0 ? '#dcfce7' : '#f1f5f9',
-                border: `1px solid ${val > 0 ? '#86efac' : '#e2e8f0'}`,
-                fontSize: 12,
-              }}>
-                <span style={{ fontWeight: 700, color: val > 0 ? '#15803d' : '#94a3b8' }}>{val}</span>
-                {' '}
-                <span style={{ color: '#64748b' }}>{key}</span>
+        {/* Existing counts */}
+        {counts && (
+          <Rise>
+            <FormSection title={isAr ? 'البيانات الحالية' : 'Current data'}>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(counts).map(([key, val]) => (
+                  <Chip key={key} tone={val > 0 ? 'ok' : 'neutral'}>
+                    <span className="num font-semibold">{val}</span> {key}
+                  </Chip>
+                ))}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+            </FormSection>
+          </Rise>
+        )}
 
-      {/* Seed plan */}
-      <div style={{ ...card, marginBottom: 20 }}>
-        <h3 style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 700, color: 'var(--color-navy)' }}>
-          {isAr ? 'ما سيتم إضافته' : 'What will be seeded'}
-        </h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
-          {SEED_PLAN.map(item => (
-            <div key={item.label.en} style={{
-              display: 'flex', alignItems: 'center', gap: 10,
-              padding: '8px 12px', background: '#f8fafc', borderRadius: 8,
-              border: '1px solid var(--color-border)',
-            }}>
-              <span style={{ fontSize: 18 }}>{item.icon}</span>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-navy)', lineHeight: 1 }}>
-                  {item.count}
+        {/* Seed plan */}
+        <Rise>
+          <FormSection step={1} title={isAr ? 'ما سيتم إضافته' : 'What will be seeded'}>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {SEED_PLAN.map(item => (
+                <div key={item.label.en} className="flex items-center gap-3 rounded-inner bg-surface-2 border border-line/70 px-3 py-2.5">
+                  <IconTile size={34}><item.Icon className="size-4" /></IconTile>
+                  <div className="min-w-0">
+                    <div className="num text-[18px] font-light leading-none">{item.count}</div>
+                    <div className="text-[11.5px] text-ink-3 mt-1 truncate">{isAr ? item.label.ar : item.label.en}</div>
+                  </div>
                 </div>
-                <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                  {isAr ? item.label.ar : item.label.en}
-                </div>
+              ))}
+            </div>
+            {/* ── Sprint 1M: Context note — generic, no real org names ── */}
+            <Alert tone="info" className="mt-4">
+              <strong>{isAr ? 'السياق:' : 'Context:'}</strong>{' '}
+              {isAr
+                ? 'ثلاثة عملاء نموذجيين وهميين (سيناريو PMO عام) مع أهداف ومخاطر وقرارات مرتبطة. لا تمثل هذه البيانات أي مؤسسة حقيقية.'
+                : '3 fictional generic clients (general PMO scenario) — with linked goals, risks, and decisions. These do not represent any real organization.'}
+            </Alert>
+          </FormSection>
+        </Rise>
+
+        {/* Progress */}
+        {running && progress && (
+          <Rise>
+            <div className="rounded-card bg-surface border border-line/70 p-5">
+              <div className="flex justify-between gap-3 mb-2 text-[13px]">
+                <span className="font-medium">{progress.step}</span>
+                <span className="num text-ink-3">{progress.done}/{progress.total}</span>
+              </div>
+              <div className="h-2 rounded-full bg-surface-3 overflow-hidden">
+                <motion.div className="h-full rounded-full bg-brand" initial={false} animate={{ width: `${pct}%` }} transition={{ duration: 0.3, ease: EASE }} />
               </div>
             </div>
-          ))}
-        </div>
+          </Rise>
+        )}
 
-        {/* ── Sprint 1M: Context note — generic, no real org names ── */}
-        <div style={{ marginTop: 14, padding: '10px 14px', background: '#f0f9ff', borderRadius: 8, fontSize: 12, color: '#0369a1' }}>
-          <strong>{isAr ? 'السياق:' : 'Context:'}</strong>{' '}
-          {isAr
-            ? '3 عملاء نموذجيون وهميون (سيناريو PMO عام) — مع أهداف ومخاطر وقرارات مرتبطة. لا تمثّل هذه البيانات أي مؤسسة حقيقية.'
-            : '3 fictional generic clients (general PMO scenario) — with linked goals, risks, and decisions. These do not represent any real organisation.'}
-        </div>
-      </div>
-
-      {/* Progress */}
-      {running && progress && (
-        <div style={{ ...card, marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
-            <span style={{ fontWeight: 600, color: 'var(--color-navy)' }}>{progress.step}</span>
-            <span style={{ color: '#64748b' }}>{progress.done}/{progress.total}</span>
-          </div>
-          <div style={{ height: 6, background: '#e2e8f4', borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{
-              height: '100%', borderRadius: 3, background: 'var(--color-gold, #c9983a)',
-              width: progress.total > 0 ? `${(progress.done / progress.total) * 100}%` : '0%',
-              transition: 'width 0.3s',
-            }} />
-          </div>
-        </div>
-      )}
-
-      {/* Result */}
-      {result && (
-        <div style={{
-          ...card, marginBottom: 20,
-          borderColor: result.success ? '#86efac' : '#fca5a5',
-          background: result.success ? '#f0fdf4' : '#fef2f2',
-        }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-            <span style={{ fontSize: 22 }}>{result.success ? '✅' : '❌'}</span>
-            <div>
-              <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: result.success ? '#15803d' : '#dc2626' }}>
-                {result.success
-                  ? (isAr ? 'اكتمل بنجاح' : 'Completed successfully')
-                  : (isAr ? 'اكتمل مع أخطاء' : 'Completed with errors')}
-              </p>
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: '#374151' }}>{result.summary}</p>
+        {/* Result */}
+        {result && (
+          <Rise>
+            <FormSection step={2} title={
+              <span className={cn('inline-flex items-center gap-2', result.success ? 'text-ok' : 'text-bad')}>
+                {result.success ? <CheckCircle2 className="size-4" /> : <XCircle className="size-4" />}
+                {result.success ? (isAr ? 'اكتمل بنجاح' : 'Completed successfully') : (isAr ? 'اكتمل مع أخطاء' : 'Completed with errors')}
+              </span>
+            }>
+              <p className="text-[13px] text-ink-2">{result.summary}</p>
               {result.errors.length > 0 && (
-                <ul style={{ margin: '8px 0 0', paddingInlineStart: 18, fontSize: 12, color: '#dc2626' }}>
-                  {result.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}
-                  {result.errors.length > 5 && <li>...{result.errors.length - 5} more</li>}
-                </ul>
+                <Alert tone="bad" className="mt-3">
+                  <ul className="list-disc ps-4 space-y-0.5">
+                    {result.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}
+                    {result.errors.length > 5 && <li>{isAr ? `…و${fmtNum(result.errors.length - 5, lang)} أخرى` : `...${result.errors.length - 5} more`}</li>}
+                  </ul>
+                </Alert>
               )}
-            </div>
-          </div>
+              {result.success && (
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <Button onClick={() => router.push('/clients')} icon={<Building2 className="size-4" />}>{isAr ? 'افتح قائمة العملاء' : 'View clients'}</Button>
+                  <Button variant="secondary" onClick={() => router.push('/projects')} icon={<FolderKanban className="size-4" />}>{isAr ? 'المشاريع' : 'Projects'}</Button>
+                  <Button variant="secondary" onClick={() => router.push('/dashboard')} icon={<Home className="size-4" />}>{isAr ? 'الرئيسية' : 'Dashboard'}</Button>
+                </div>
+              )}
+            </FormSection>
+          </Rise>
+        )}
 
-          {result.success && (
-            <div style={{ marginTop: 14, display: 'flex', gap: 10 }}>
-              <button onClick={() => router.push('/clients')} style={btnPrimary}>
-                {isAr ? '🏢 افتح قائمة العملاء' : '🏢 View Clients'}
-              </button>
-              <button onClick={() => router.push('/projects')} style={btnSecondary}>
-                {isAr ? '📋 المشاريع' : '📋 Projects'}
-              </button>
-              <button onClick={() => router.push('/dashboard')} style={btnSecondary}>
-                {isAr ? '🏠 الرئيسية' : '🏠 Dashboard'}
-              </button>
-            </div>
+        {/* Action button */}
+        <Rise>
+          {!running && !result && (
+            <Button size="lg" variant={alreadyHasData ? 'dark' : 'primary'} onClick={handleSeed} icon={alreadyHasData ? <RotateCw className="size-4" /> : <Sprout className="size-4" />}>
+              {alreadyHasData
+                ? (isAr ? 'إعادة تشغيل البيانات التجريبية' : 'Re-run seed')
+                : (isAr ? 'تشغيل البيانات التجريبية' : 'Run demo seed data')}
+            </Button>
           )}
-        </div>
-      )}
+          {running && (
+            <Button size="lg" loading disabled>{isAr ? 'جارٍ التشغيل…' : 'Running…'}</Button>
+          )}
+          {result && (
+            <Button variant="secondary" onClick={() => setResult(null)} icon={<RotateCw className="size-4" />}>{isAr ? 'تشغيل مرة أخرى' : 'Run again'}</Button>
+          )}
+        </Rise>
 
-      {/* Action button */}
-      {!running && !result && (
-        <button
-          onClick={handleSeed}
-          style={{
-            ...btnPrimary,
-            padding: '12px 28px', fontSize: 15,
-            background: alreadyHasData ? '#6d28d9' : 'var(--color-navy)',
-          }}
-        >
-          {alreadyHasData
-            ? (isAr ? '🔄 إعادة تشغيل الـ Seed' : '🔄 Re-run Seed')
-            : (isAr ? '🌱 تشغيل البيانات التجريبية' : '🌱 Run Demo Seed Data')}
-        </button>
-      )}
-
-      {running && (
-        <button disabled style={{ ...btnPrimary, opacity: 0.6, padding: '12px 28px', fontSize: 15 }}>
-          {isAr ? '⏳ جارٍ التشغيل...' : '⏳ Running...'}
-        </button>
-      )}
-
-      {result && (
-        <button onClick={() => setResult(null)} style={btnSecondary}>
-          {isAr ? 'تشغيل مرة أخرى' : 'Run again'}
-        </button>
-      )}
-
-      {/* ── Sprint 1M: Footer note ── */}
-      <div style={{
-        marginTop: 24, padding: '12px 16px',
-        background: '#f9fafb', border: '1px solid #e5e7eb',
-        borderRadius: 8, fontSize: 11, color: '#6b7280', lineHeight: 1.7,
-      }}>
-        ℹ️ {isAr
-          ? 'لإضافة بيانات مؤسستك الحقيقية: استخدم مساحة PMO التقنية لإدخال الكيانات التنظيمية يدوياً، أو استخدم أداة الاستيراد لرفع ملفات Excel/CSV.'
-          : 'To add your real organisation data: use the ICT PMO Workspace to enter org entities manually, or use the Import tool to upload Excel/CSV files.'}
-      </div>
-    </div>
+        {/* ── Sprint 1M: Footer note ── */}
+        <Rise>
+          <div className="flex items-start gap-2 rounded-inner bg-surface-2 border border-line px-4 py-3 text-[11.5px] text-ink-3 leading-relaxed">
+            <Info className="size-4 shrink-0 mt-0.5" />
+            {isAr
+              ? 'لإضافة بيانات مؤسستك الحقيقية، استخدم مساحة PMO التقنية لإدخال الكيانات التنظيمية يدويًا، أو أداة الاستيراد لرفع ملفات Excel/CSV.'
+              : 'To add your real organization data, use the ICT PMO workspace to enter org entities manually, or the import tool to upload Excel/CSV files.'}
+          </div>
+        </Rise>
+      </Stagger>
     </AppShell>
   );
 }
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function Spinner({ isAr }: { isAr: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8' }}>{isAr ? 'جارٍ التحميل...' : 'Loading...'}</span>
-    </div>
-  );
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const card: React.CSSProperties = {
-  background:   '#fff',
-  border:       '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 12, padding: 20,
-  boxShadow:    '0 1px 4px rgba(15,31,61,0.06)',
-};
-
-const btnPrimary: React.CSSProperties = {
-  padding: '9px 20px', fontSize: 13, fontWeight: 600,
-  background: 'var(--color-navy, #0f1f3d)', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};
-
-const btnSecondary: React.CSSProperties = {
-  padding: '9px 20px', fontSize: 13, fontWeight: 500,
-  background: 'transparent', color: 'var(--color-navy, #0f1f3d)',
-  border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 8, cursor: 'pointer',
-};
-
-const linkBtn: React.CSSProperties = {
-  background: 'none', border: 'none', cursor: 'pointer',
-  color: '#64748b', fontSize: 13, padding: 0,
-};

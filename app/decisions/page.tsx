@@ -1,11 +1,21 @@
 'use client';
 
+/**
+ * Decision center — UI v2. Refs 15 (priority list with status chips and
+ * Decide / Open buttons, "needs your approval" card), 10 (highlights and
+ * action items with RACI). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
+import {
+  Plus, Gavel, Clock, CircleCheckBig, AlertOctagon, FolderKanban, UserRound, CalendarDays, ListChecks,
+  Pause, Undo2, Ban, Trash2, Check, Sparkles, Lightbulb, X, PanelRightOpen,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from '@/components/shell/Shell';
 import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import {
@@ -20,58 +30,48 @@ import {
   type CreateActionItemInput,
 } from '@/lib/services/actionItemService';
 import { getProjects } from '@/lib/services/projectService';
-import type { Decision, ActionItem, ActionItemStatus, Project, RACIAssignment } from '@/lib/types';
+import type { Decision, ActionItem, ActionItemStatus, Project } from '@/lib/types';
+import {
+  PageHeader, Card, CardHead, Button, Chip, StatusChip, PillTabs, FilterBar, Stagger, Rise, KpiCard,
+  ApprovalCard, Checklist, EmptyState, ErrorState, PageSkeleton, IconTile, IconButton,
+  Field, FormGrid, Input, Select, Textarea, Modal,
+  DECISION_STATUS, ACTION_STATUS, PRIORITY, fmtDate, relDays, fmtNum, cn, motion, AnimatePresence, EASE,
+  type Lang, type Tone,
+} from '@/components/nq';
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+const PAGE_TITLE = { ar: 'مركز القرارات', en: 'Decision center' };
 
-function fmtDate(d: Date | undefined, isAr: boolean): string {
-  if (!d || isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-}
+type Filter = 'all' | 'pending' | 'decided' | 'deferred' | 'overdue' | 'cancelled';
+const FILTERS: Filter[] = ['all', 'pending', 'overdue', 'decided', 'deferred', 'cancelled'];
 
-const STATUS_META = {
-  pending:   { ar: 'قيد الانتظار', en: 'Pending',   color: '#d97706', bg: '#fef3c7' },
-  decided:   { ar: 'تم القرار',    en: 'Decided',   color: '#059669', bg: '#d1fae5' },
-  deferred:  { ar: 'مؤجل',        en: 'Deferred',  color: '#6b7280', bg: '#f3f4f6' },
-  cancelled: { ar: 'ملغى',        en: 'Cancelled', color: '#dc2626', bg: '#fee2e2' },
-} as const;
-
-const IMPACT_META = {
-  critical: { ar: 'حرج',    en: 'Critical', color: '#991b1b', bg: '#fee2e2' },
-  high:     { ar: 'عالٍ',   en: 'High',     color: '#dc2626', bg: '#fee2e2' },
-  medium:   { ar: 'متوسط',  en: 'Medium',   color: '#d97706', bg: '#fef3c7' },
-  low:      { ar: 'منخفض',  en: 'Low',      color: '#059669', bg: '#d1fae5' },
+const FILTER_LABEL: Record<Filter, { ar: string; en: string }> = {
+  all:       { ar: 'الكل',      en: 'All' },
+  pending:   { ar: 'معلقة',     en: 'Pending' },
+  overdue:   { ar: 'متأخرة',    en: 'Overdue' },
+  decided:   { ar: 'محسومة',    en: 'Decided' },
+  deferred:  { ar: 'مؤجلة',     en: 'Deferred' },
+  cancelled: { ar: 'ملغاة',     en: 'Cancelled' },
 };
 
-const PRIORITY_META = {
-  critical: { ar: 'حرج',   en: 'Critical', color: '#991b1b' },
-  high:     { ar: 'عالٍ',  en: 'High',     color: '#dc2626' },
-  medium:   { ar: 'متوسط', en: 'Medium',   color: '#d97706' },
-  low:      { ar: 'منخفض', en: 'Low',      color: '#059669' },
-};
+const IMPACT_KEYS = ['critical', 'high', 'medium', 'low'] as const;
 
-const ITEM_STATUS_META: Record<ActionItemStatus, { ar: string; en: string; color: string; bg: string }> = {
-  open:        { ar: 'مفتوح',     en: 'Open',        color: '#d97706', bg: '#fef3c7' },
-  in_progress: { ar: 'قيد التنفيذ', en: 'In Progress', color: '#2563eb', bg: '#dbeafe' },
-  done:        { ar: 'مكتمل',    en: 'Done',        color: '#059669', bg: '#d1fae5' },
-  cancelled:   { ar: 'ملغى',     en: 'Cancelled',   color: '#6b7280', bg: '#f3f4f6' },
-};
+const IMPACT_TONE: Record<string, Tone> = { critical: 'bad', high: 'warn', medium: 'info', low: 'ok' };
 
-// RACI badge colors
+// RACI badges
 const RACI_META = {
-  responsible: { label: 'R', color: '#fff', bg: '#c9983a',   title: { ar: 'المسؤول',   en: 'Responsible' } },
-  accountable: { label: 'A', color: '#fff', bg: '#0f1f3d',   title: { ar: 'المحاسَب',  en: 'Accountable' } },
-  consulted:   { label: 'C', color: '#fff', bg: '#2563eb',   title: { ar: 'يُستشار',   en: 'Consulted' } },
-  informed:    { label: 'I', color: '#fff', bg: '#6b7280',   title: { ar: 'يُعلَم',    en: 'Informed' } },
+  responsible: { label: 'R', cls: 'bg-accent text-accent-ink', title: { ar: 'المسؤول عن التنفيذ', en: 'Responsible' } },
+  accountable: { label: 'A', cls: 'bg-night text-white',       title: { ar: 'المحاسَب',          en: 'Accountable' } },
+  consulted:   { label: 'C', cls: 'bg-info text-white',        title: { ar: 'يُستشار',           en: 'Consulted' } },
+  informed:    { label: 'I', cls: 'bg-ink-3 text-white',       title: { ar: 'يُبلَّغ',            en: 'Informed' } },
 };
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function DecisionsPage() {
   const { user, profile, isLoading, locale } = useAuth();
-  const router  = useRouter();
-  const isAr    = locale === 'ar';
-  const dir     = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+  const params = useSearchParams();
 
   const [decisions,   setDecisions]   = useState<Decision[]>([]);
   const [projects,    setProjects]    = useState<Project[]>([]);
@@ -80,7 +80,10 @@ export default function DecisionsPage() {
   const [error,       setError]       = useState<string | null>(null);
 
   // UI state
-  const [filter,       setFilter]      = useState<'all' | 'pending' | 'decided' | 'deferred' | 'overdue' | 'cancelled'>('all');
+  const [filter,       setFilter]      = useState<Filter>(() => {
+    const s = params?.get('status') as Filter | null;
+    return s && FILTERS.includes(s) ? s : 'all';
+  });
   const [search,       setSearch]      = useState('');
   const [expanded,     setExpanded]    = useState<string | null>(null);
   const [showForm,     setShowForm]    = useState(false);
@@ -143,6 +146,12 @@ export default function DecisionsPage() {
     if (!isLoading && user && profile?.orgId) load();
   }, [isLoading, user, profile?.orgId, load]);
 
+  // ?open=<id> (from the approval card) opens that decision
+  useEffect(() => {
+    const id = params?.get('open');
+    if (id) setExpanded(id);
+  }, [params]);
+
   // Load action items when a decision is expanded
   useEffect(() => {
     if (!expanded || !profile?.orgId) return;
@@ -159,6 +168,8 @@ export default function DecisionsPage() {
   const overdue  = decisions.filter(d => isOverdue(d)).length;
   const decided  = decisions.filter(d => d.status === 'decided').length;
 
+  const countFor = (f: Filter) => (f === 'all' ? total : f === 'overdue' ? overdue : decisions.filter(d => d.status === f).length);
+
   // ── Filter ────────────────────────────────────────────────────────────────
 
   const visible = decisions.filter(d => {
@@ -170,6 +181,19 @@ export default function DecisionsPage() {
     const s = search.toLowerCase();
     return d.title?.toLowerCase().includes(s) || d.approver?.toLowerCase().includes(s);
   });
+
+  const pendingSorted = useMemo(() => decisions
+    .filter(d => d.status === 'pending')
+    .sort((a, b) => (a.requiredByDate ? new Date(a.requiredByDate).getTime() : Infinity) - (b.requiredByDate ? new Date(b.requiredByDate).getTime() : Infinity)),
+  [decisions]);
+
+  const highlights = useMemo(() => decisions
+    .filter(d => d.status === 'decided' && d.decision)
+    .sort((a, b) => (b.decidedAt ? new Date(b.decidedAt).getTime() : 0) - (a.decidedAt ? new Date(a.decidedAt).getTime() : 0))
+    .slice(0, 4),
+  [decisions]);
+
+  const titleOf = (d: Decision) => (isAr ? d.title : d.titleEn || d.title);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
 
@@ -227,6 +251,7 @@ export default function DecisionsPage() {
     if (!confirm(isAr ? 'هل تريد حذف هذا القرار؟' : 'Delete this decision?')) return;
     await deleteDecision(profile.orgId, id, user.uid);
     setDecisions(prev => prev.filter(d => d.id !== id));
+    setExpanded(e => (e === id ? null : e));
   }
 
   async function handleAddItem(decisionId: string) {
@@ -275,516 +300,461 @@ export default function DecisionsPage() {
   const canEdit = profile?.role === 'org_admin' || profile?.role === 'platform_admin' ||
     profile?.role === 'pmo_director' || profile?.role === 'consultant' || profile?.role === 'project_manager';
 
+  const openDecide = (d: Decision) => {
+    setShowClose(d.id);
+    setCloseForm({ ...blankClose, decidedBy: profile?.displayName ?? '' });
+    setExpanded(d.id);
+  };
+
+  const current = expanded ? decisions.find(d => d.id === expanded) ?? null : null;
+
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <AppShell pageTitle={{ ar: 'مركز القرارات', en: 'Decision Center' }}>
-    <div dir={dir} style={{ padding: '24px 32px', maxWidth: 1100, margin: '0 auto' }}>
+    <AppShell pageTitle={PAGE_TITLE}>
+      <PageHeader
+        title={isAr ? 'مركز القرارات' : 'Decision center'}
+        subtitle={isAr ? 'تسجيل القرارات ومتابعتها، وبنود العمل المترتبة عليها وفق مصفوفة RACI.' : 'Log and track decisions and their action items with a RACI matrix.'}
+        actions={canEdit ? <Button icon={<Plus className="size-4" />} onClick={() => setShowForm(true)}>{isAr ? 'قرار جديد' : 'New decision'}</Button> : undefined}
+      />
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--color-navy)' }}>
-            {isAr ? '⚡ مركز القرارات' : '⚡ Decision Center'}
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94a3b8' }}>
-            {isAr ? 'تسجيل ومتابعة القرارات وبنود العمل مع مصفوفة RACI' : 'Log and track decisions and action items with RACI matrix'}
-          </p>
-        </div>
-        {canEdit && (
-          <button onClick={() => setShowForm(true)} style={{ padding: '9px 20px', fontSize: 13, fontWeight: 700, background: 'var(--color-navy)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
-            {isAr ? '+ قرار جديد' : '+ New Decision'}
-          </button>
-        )}
-      </div>
+      {error && <div className="mb-4"><ErrorState lang={lang} message={error} onRetry={load} /></div>}
 
-      {/* ── Stats ──────────────────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12, marginBottom: 24 }}>
-        {[
-          { label: isAr ? 'إجمالي القرارات' : 'Total', value: total, color: '#0f1f3d', bg: '#fff' },
-          { label: isAr ? 'قيد الانتظار'   : 'Pending', value: pending, color: '#d97706', bg: '#fffbeb' },
-          { label: isAr ? 'متأخرة'          : 'Overdue', value: overdue, color: '#dc2626', bg: '#fef2f2' },
-          { label: isAr ? 'تم القرار'       : 'Decided', value: decided, color: '#059669', bg: '#f0fdf4' },
-        ].map(s => (
-          <div key={s.label} style={{ background: s.bg, border: '1px solid #e2e8f4', borderRadius: 12, padding: '14px 16px', textAlign: 'center' }}>
-            <div style={{ fontSize: 26, fontWeight: 800, color: s.color }}>{s.value}</div>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{s.label}</div>
-          </div>
-        ))}
-      </div>
+      {loading ? <PageSkeleton kpis={4} panels={2} /> : (
+        <>
+          {/* ── KPIs ─────────────────────────────────────────────────────── */}
+          <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+            <KpiCard tone="feature" label={isAr ? 'إجمالي القرارات' : 'All decisions'} value={total} icon={<Gavel className="size-4" />} />
+            <KpiCard label={isAr ? 'معلقة' : 'Pending'} value={pending} icon={<Clock className="size-4" />}
+              hint={isAr ? 'بانتظار الحسم' : 'Awaiting a decision'} />
+            <KpiCard label={isAr ? 'متأخرة' : 'Overdue'} value={overdue} icon={<AlertOctagon className="size-4" />}
+              hint={isAr ? 'تجاوزت التاريخ المطلوب' : 'Past the required date'} />
+            <KpiCard label={isAr ? 'محسومة' : 'Decided'} value={decided} icon={<CircleCheckBig className="size-4" />}
+              hint={total ? (isAr ? `${fmtNum(Math.round((decided / total) * 100), lang)}% من الإجمالي` : `${Math.round((decided / total) * 100)}% of all`) : undefined} />
+          </Stagger>
 
-      {/* ── Filter & Search ─────────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap', alignItems: 'center' }}>
-        {(['all', 'pending', 'overdue', 'decided', 'deferred', 'cancelled'] as const).map(f => (
-          <button key={f} onClick={() => setFilter(f)} style={{
-            padding: '6px 14px', borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: 'pointer',
-            border: `1px solid ${filter === f ? 'var(--color-navy)' : '#e2e8f4'}`,
-            background: filter === f ? 'var(--color-navy)' : '#fff',
-            color: filter === f ? '#fff' : '#4a5673',
-          }}>
-            {isAr
-              ? { all: 'الكل', pending: 'انتظار', overdue: 'متأخرة', decided: 'تم القرار', deferred: 'مؤجلة', cancelled: 'ملغية' }[f]
-              : { all: 'All', pending: 'Pending', overdue: 'Overdue', decided: 'Decided', deferred: 'Deferred', cancelled: 'Cancelled' }[f]}
-          </button>
-        ))}
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder={isAr ? '🔍 بحث...' : '🔍 Search...'}
-          style={{ padding: '6px 12px', border: '1px solid #e2e8f4', borderRadius: 8, fontSize: 13, outline: 'none', minWidth: 180 }}
-        />
-      </div>
+          <FilterBar lang={lang} search={search} onSearch={setSearch} active={(search.trim() ? 1 : 0) + (filter !== 'all' ? 1 : 0)}
+            onClear={() => { setSearch(''); setFilter('all'); }}
+            placeholder={isAr ? 'عنوان القرار أو اسم المعتمِد' : 'Decision title or approver'}>
+            <PillTabs<Filter> size="sm" value={filter} onChange={setFilter} items={FILTERS.map(f => ({
+              key: f, label: FILTER_LABEL[f][lang], count: countFor(f) || undefined,
+            }))} />
+          </FilterBar>
 
-      {/* ── Error / Loading ─────────────────────────────────────────────────── */}
-      {error && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '12px 16px', marginBottom: 16, color: '#dc2626', fontSize: 13 }}>
-          ⚠️ {error} <button onClick={load} style={{ marginInlineStart: 12, fontSize: 12, textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626' }}>{isAr ? 'إعادة' : 'Retry'}</button>
-        </div>
-      )}
-
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '48px 0', color: '#94a3b8' }}>
-          {isAr ? 'جار التحميل...' : 'Loading...'}
-        </div>
-      ) : visible.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '60px 24px', background: '#fff', border: '1px solid #e2e8f4', borderRadius: 14 }}>
-          <div style={{ fontSize: 48, marginBottom: 12 }}>⚡</div>
-          <h3 style={{ margin: '0 0 8px', color: '#0f1f3d' }}>{isAr ? 'لا توجد قرارات' : 'No decisions yet'}</h3>
-          <p style={{ margin: 0, color: '#94a3b8', fontSize: 13 }}>
-            {canEdit ? (isAr ? 'اضغط "+ قرار جديد" لتسجيل أول قرار' : 'Click "+ New Decision" to log the first decision') : (isAr ? 'لا توجد قرارات مسجلة بعد' : 'No decisions recorded yet')}
-          </p>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {visible.map(d => {
-            const over     = isOverdue(d);
-            const smeta    = STATUS_META[d.status as keyof typeof STATUS_META] ?? STATUS_META.pending;
-            const imeta    = IMPACT_META[d.impact as keyof typeof IMPACT_META] ?? IMPACT_META.medium;
-            const isOpen   = expanded === d.id;
-            const items    = actionItems[d.id] ?? [];
-            const openItems = items.filter(i => i.status === 'open' || i.status === 'in_progress').length;
-
-            return (
-              <div key={d.id} style={{
-                background: '#fff', border: `1px solid ${over ? '#fecaca' : '#e2e8f4'}`,
-                borderRadius: 12, overflow: 'hidden',
-                borderInlineStart: `4px solid ${over ? '#dc2626' : smeta.color}`,
-              }}>
-                {/* Card header */}
-                <div style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  {/* Status + overdue */}
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                    {over && (
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#dc2626', background: '#fee2e2', padding: '2px 8px', borderRadius: 99 }}>
-                        {isAr ? '⏰ متأخر' : '⏰ Overdue'}
-                      </span>
-                    )}
-                    <span style={{ fontSize: 11, fontWeight: 600, color: smeta.color, background: smeta.bg, padding: '2px 8px', borderRadius: 99 }}>
-                      {isAr ? smeta.ar : smeta.en}
-                    </span>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: imeta.color, background: imeta.bg, padding: '2px 8px', borderRadius: 99 }}>
-                      {isAr ? imeta.ar : imeta.en}
-                    </span>
-                  </div>
-
-                  {/* Title */}
-                  <div style={{ flex: 1, minWidth: 200 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: '#0f1f3d' }}>{d.title}</div>
-                    <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2, display: 'flex', gap: 12 }}>
-                      {d.approver && <span>👤 {d.approver}</span>}
-                      {d.linkedProjectName && <span>📁 {d.linkedProjectName}</span>}
-                      {d.requiredByDate && (
-                        <span style={{ color: over ? '#dc2626' : '#94a3b8' }}>
-                          📅 {fmtDate(d.requiredByDate, isAr)}
-                        </span>
-                      )}
-                      {openItems > 0 && (
-                        <span style={{ color: '#d97706' }}>
-                          📋 {openItems} {isAr ? 'بند مفتوح' : 'open items'}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
-                    {d.status === 'pending' && canEdit && (
-                      <>
-                        <button onClick={() => { setShowClose(d.id); setCloseForm({ ...blankClose, decidedBy: profile?.displayName ?? '' }); }}
-                          style={btnSm('#059669', '#d1fae5')}>
-                          {isAr ? '✅ قرار' : '✅ Decide'}
-                        </button>
-                        <button onClick={() => handleDefer(d.id)} style={btnSm('#6b7280', '#f3f4f6')}>
-                          {isAr ? '⏸ تأجيل' : '⏸ Defer'}
-                        </button>
-                      </>
-                    )}
-                    {(d.status === 'deferred' || d.status === 'decided') && canEdit && (
-                      <button onClick={() => handleReopen(d.id)} style={btnSm('#d97706', '#fef3c7')}>
-                        {isAr ? '↩ إعادة فتح' : '↩ Reopen'}
-                      </button>
-                    )}
-                    <button onClick={() => setExpanded(isOpen ? null : d.id)}
-                      style={btnSm(isOpen ? '#0f1f3d' : '#4a5673', isOpen ? '#e0e7ff' : '#f3f4f6')}>
-                      {isOpen ? (isAr ? '▲ طي' : '▲ Close') : (isAr ? '▼ تفاصيل' : '▼ Details')}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Expanded section */}
-                {isOpen && (
-                  <div style={{ borderTop: '1px solid #f1f5f9', padding: '16px 20px', background: '#fafbfd' }}>
-
-                    {/* Decision details */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 20 }}>
-                      {d.context && (
-                        <div>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>
-                            {isAr ? 'السياق' : 'Context'}
-                          </div>
-                          <div style={{ fontSize: 13, color: '#374151', lineHeight: 1.6 }}>{d.context}</div>
-                        </div>
-                      )}
-                      {d.options?.length > 0 && (
-                        <div>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>
-                            {isAr ? 'الخيارات' : 'Options'}
-                          </div>
-                          <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, color: '#374151' }}>
-                            {d.options.filter(o => o).map((o, i) => <li key={i} style={{ marginBottom: 3 }}>{o}</li>)}
-                          </ul>
-                        </div>
-                      )}
-                      {d.recommendation && (
-                        <div>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: '#c9983a', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>
-                            {isAr ? 'التوصية' : 'Recommendation'}
-                          </div>
-                          <div style={{ fontSize: 13, color: '#374151' }}>{d.recommendation}</div>
-                        </div>
-                      )}
-                      {d.status === 'decided' && d.decision && (
-                        <div style={{ background: '#d1fae5', border: '1px solid #6ee7b7', borderRadius: 8, padding: 12 }}>
-                          <div style={{ fontSize: 11, fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>
-                            {isAr ? '✅ القرار المتخذ' : '✅ Decision Made'}
-                          </div>
-                          <div style={{ fontSize: 13, color: '#065f46', fontWeight: 600 }}>{d.decision}</div>
-                          {d.decidedRationale && <div style={{ fontSize: 12, color: '#065f46', marginTop: 4 }}>{d.decidedRationale}</div>}
-                          {d.decidedBy && <div style={{ fontSize: 11, color: '#059669', marginTop: 4 }}>— {d.decidedBy}</div>}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* ── Action Items / RACI ──────────────────────────────── */}
-                    <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d' }}>
-                          📋 {isAr ? `بنود العمل (${items.length})` : `Action Items (${items.length})`}
-                          <span style={{ marginInlineStart: 8, fontSize: 11, color: '#94a3b8', fontWeight: 400 }}>
-                            {isAr ? '— مع مصفوفة RACI' : '— with RACI matrix'}
-                          </span>
-                        </div>
-                        {canEdit && (
-                          <button onClick={() => { setShowAddItem(d.id); setItemForm({ ...blankItem, linkedDecisionId: d.id }); }}
-                            style={{ fontSize: 12, fontWeight: 600, color: '#c9983a', background: 'none', border: '1px solid #c9983a', padding: '4px 12px', borderRadius: 6, cursor: 'pointer' }}>
-                            {isAr ? '+ بند عمل' : '+ Action Item'}
-                          </button>
-                        )}
-                      </div>
-
-                      {/* RACI Legend */}
-                      <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                        {Object.entries(RACI_META).map(([role, m]) => (
-                          <span key={role} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                            <span style={{ width: 18, height: 18, borderRadius: 4, background: m.bg, color: m.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 10 }}>{m.label}</span>
-                            <span style={{ color: '#94a3b8' }}>{isAr ? m.title.ar : m.title.en}</span>
-                          </span>
-                        ))}
-                      </div>
-
-                      {/* Action Items list */}
-                      {items.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '20px 0', color: '#94a3b8', fontSize: 13, background: '#fff', borderRadius: 8, border: '1px dashed #e2e8f4' }}>
-                          {isAr ? 'لا توجد بنود عمل بعد' : 'No action items yet'}
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                          {items.map(item => {
-                            const imOver = isActionItemOverdue(item);
-                            const ist    = ITEM_STATUS_META[item.status];
-                            const isBusy = itemLoading === item.id;
-                            return (
-                              <div key={item.id} style={{
-                                background: '#fff', border: `1px solid ${imOver ? '#fecaca' : '#e2e8f4'}`,
-                                borderRadius: 8, padding: '10px 14px',
-                                display: 'flex', alignItems: 'flex-start', gap: 10,
-                              }}>
-                                {/* Status toggle */}
-                                <select
-                                  value={item.status}
-                                  disabled={isBusy || !canEdit}
-                                  onChange={e => handleItemStatus(d.id, item.id, e.target.value as ActionItemStatus)}
-                                  style={{ fontSize: 11, fontWeight: 600, padding: '2px 6px', borderRadius: 6, border: `1px solid ${ist.color}30`, background: ist.bg, color: ist.color, cursor: 'pointer', flexShrink: 0 }}>
-                                  {Object.entries(ITEM_STATUS_META).map(([k, v]) => (
-                                    <option key={k} value={k}>{isAr ? v.ar : v.en}</option>
-                                  ))}
-                                </select>
-
-                                {/* Content */}
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0f1f3d', textDecoration: item.status === 'done' ? 'line-through' : 'none', opacity: item.status === 'done' ? 0.6 : 1 }}>
-                                    {isAr ? item.title.ar : item.title.en}
-                                  </div>
-                                  {/* RACI badges */}
-                                  <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-                                    {item.responsible && (
-                                      <RACIBadge role="responsible" name={isAr ? item.responsible.name : (item.responsible.nameEn ?? item.responsible.name)} />
-                                    )}
-                                    {item.accountable && (
-                                      <RACIBadge role="accountable" name={isAr ? item.accountable.name : (item.accountable.nameEn ?? item.accountable.name)} />
-                                    )}
-                                    {(item.consulted ?? []).map((c, i) => (
-                                      <RACIBadge key={i} role="consulted" name={isAr ? c.name : (c.nameEn ?? c.name)} />
-                                    ))}
-                                    {(item.informed ?? []).map((inf, i) => (
-                                      <RACIBadge key={i} role="informed" name={isAr ? inf.name : (inf.nameEn ?? inf.name)} />
-                                    ))}
-                                    {item.dueDate && (
-                                      <span style={{ fontSize: 10, color: imOver ? '#dc2626' : '#94a3b8' }}>
-                                        📅 {fmtDate(item.dueDate, isAr)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {item.notes && <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>{item.notes}</div>}
-                                </div>
-
-                                {/* Delete */}
-                                {canEdit && (
-                                  <button onClick={() => handleDeleteItem(d.id, item.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#fca5a5', fontSize: 16, flexShrink: 0, padding: 2 }}>✕</button>
+          <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            {/* ── Priority list (ref 15) ───────────────────────────────────── */}
+            <Rise className="xl:col-span-8 min-w-0">
+              <Card>
+                <CardHead title={isAr ? 'أولويات القرار' : 'Decision priorities'}
+                  subtitle={isAr ? `${fmtNum(visible.length, lang)} قرار في هذا العرض` : `${visible.length} decision(s) in this view`} />
+                {visible.length === 0 ? (
+                  <EmptyState lang={lang} icon={<Gavel className="size-6" />}
+                    title={decisions.length === 0 ? (isAr ? 'لا توجد قرارات' : 'No decisions yet') : (isAr ? 'لا توجد نتائج مطابقة' : 'No matches')}
+                    body={decisions.length === 0
+                      ? (canEdit ? (isAr ? 'سجّل أول قرار من زر «قرار جديد».' : 'Log the first decision with “New decision”.') : (isAr ? 'لا توجد قرارات مسجلة بعد.' : 'No decisions recorded yet.'))
+                      : (isAr ? 'غيّر التبويب أو عبارة البحث.' : 'Change the tab or the search text.')}
+                    action={decisions.length === 0 && canEdit
+                      ? <Button icon={<Plus className="size-4" />} onClick={() => setShowForm(true)}>{isAr ? 'قرار جديد' : 'New decision'}</Button>
+                      : decisions.length > 0 ? <Button variant="secondary" onClick={() => { setSearch(''); setFilter('all'); }}>{isAr ? 'مسح الفلاتر' : 'Clear filters'}</Button> : undefined} />
+                ) : (
+                  <ul className="space-y-2">
+                    <AnimatePresence initial={false}>
+                      {visible.map((d, i) => {
+                        const over = isOverdue(d);
+                        const items = actionItems[d.id] ?? [];
+                        const openItems = items.filter(it => it.status === 'open' || it.status === 'in_progress').length;
+                        return (
+                          <motion.li key={d.id} layout
+                            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                            transition={{ duration: 0.3, ease: EASE, delay: Math.min(i, 10) * 0.03 }}
+                            className={cn('group flex flex-wrap items-center gap-3 rounded-2xl px-3.5 py-3 transition-colors',
+                              over ? 'bg-bad/5 hover:bg-bad/8' : 'bg-surface-2 hover:bg-surface-3')}>
+                            <IconTile tone={over ? 'bad' : IMPACT_TONE[d.impact] ?? 'info'} size={38}><Gavel className="size-4" /></IconTile>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                {over && <Chip tone="bad" size="xs" icon={<Clock className="size-3" />}>{isAr ? 'متأخر' : 'Overdue'}</Chip>}
+                                <StatusChip map={DECISION_STATUS} value={d.status} lang={lang} size="xs" />
+                                <StatusChip map={PRIORITY} value={d.impact} lang={lang} size="xs" dot={false} />
+                              </div>
+                              <button type="button" onClick={() => setExpanded(d.id)} className="block max-w-full text-start font-medium text-[13.5px] truncate hover:underline">{titleOf(d)}</button>
+                              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-ink-3 mt-0.5">
+                                {d.approver && <span className="inline-flex items-center gap-1"><UserRound className="size-3" />{d.approver}</span>}
+                                {d.linkedProjectName && <span className="inline-flex items-center gap-1"><FolderKanban className="size-3" />{d.linkedProjectName}</span>}
+                                {d.requiredByDate && (
+                                  <span className={cn('inline-flex items-center gap-1 num', over && 'text-bad')}>
+                                    <CalendarDays className="size-3" />{fmtDate(d.requiredByDate, lang)} · {relDays(d.requiredByDate, lang)}
+                                  </span>
+                                )}
+                                {openItems > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-warn"><ListChecks className="size-3" />{isAr ? `${fmtNum(openItems, lang)} بند مفتوح` : `${openItems} open items`}</span>
                                 )}
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Add Action Item Form (inline) */}
-                      {showAddItem === d.id && (
-                        <div style={{ marginTop: 12, background: '#f0f4ff', border: '1px solid #c7d2fe', borderRadius: 10, padding: 16 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1f3d', marginBottom: 12 }}>
-                            {isAr ? '➕ بند عمل جديد' : '➕ New Action Item'}
-                          </div>
-                          <DraftNotice draft={itemDraft} />
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-                            <div>
-                              <label style={lblSt}>{isAr ? 'العنوان *' : 'Title (AR) *'}</label>
-                              <input dir="rtl" value={itemForm.titleAr} onChange={e => setItemForm(f => ({ ...f, titleAr: e.target.value }))} placeholder={isAr ? 'بند العمل...' : 'Action item...'} style={inpSt} />
                             </div>
-                            <div>
-                              <label style={lblSt}>{isAr ? 'العنوان إنجليزي' : 'Title (EN)'}</label>
-                              <input dir="ltr" value={itemForm.titleEn ?? ''} onChange={e => setItemForm(f => ({ ...f, titleEn: e.target.value }))} placeholder="Action item..." style={inpSt} />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {d.status === 'pending' && canEdit && (
+                                <>
+                                  <Button size="sm" variant="accent" icon={<Check className="size-3.5" />} onClick={() => openDecide(d)}>{isAr ? 'حسم' : 'Decide'}</Button>
+                                  <Button size="sm" variant="ghost" icon={<Pause className="size-3.5" />} onClick={() => handleDefer(d.id)}>{isAr ? 'تأجيل' : 'Defer'}</Button>
+                                </>
+                              )}
+                              {(d.status === 'deferred' || d.status === 'decided') && canEdit && (
+                                <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => handleReopen(d.id)}>{isAr ? 'إعادة فتح' : 'Reopen'}</Button>
+                              )}
+                              <Button size="sm" variant="secondary" icon={<PanelRightOpen className="size-3.5" />} onClick={() => setExpanded(d.id)}>{isAr ? 'فتح' : 'Open'}</Button>
                             </div>
-                            <div>
-                              <label style={lblSt}>{isAr ? '(R) المسؤول عن التنفيذ *' : '(R) Responsible *'}</label>
-                              <input value={itemForm.responsible.name} onChange={e => setItemForm(f => ({ ...f, responsible: { ...f.responsible, name: e.target.value } }))} placeholder={isAr ? 'الاسم...' : 'Name...'} style={inpSt} />
-                            </div>
-                            <div>
-                              <label style={lblSt}>{isAr ? '(A) المحاسَب عن النتيجة' : '(A) Accountable'}</label>
-                              <input value={itemForm.accountable?.name ?? ''} onChange={e => setItemForm(f => ({ ...f, accountable: { role: 'accountable', name: e.target.value } }))} placeholder={isAr ? 'الاسم...' : 'Name...'} style={inpSt} />
-                            </div>
-                            <div>
-                              <label style={lblSt}>{isAr ? 'الأولوية' : 'Priority'}</label>
-                              <select value={itemForm.priority} onChange={e => setItemForm(f => ({ ...f, priority: e.target.value as 'low' | 'medium' | 'high' | 'critical' }))} style={inpSt}>
-                                {Object.entries(PRIORITY_META).map(([k, v]) => <option key={k} value={k}>{isAr ? v.ar : v.en}</option>)}
-                              </select>
-                            </div>
-                            <div>
-                              <label style={lblSt}>{isAr ? 'تاريخ الاستحقاق' : 'Due Date'}</label>
-                              <input type="date" value={itemForm.dueDateStr} onChange={e => setItemForm(f => ({ ...f, dueDateStr: e.target.value }))} style={inpSt} />
-                            </div>
-                            <div style={{ gridColumn: '1 / -1' }}>
-                              <label style={lblSt}>{isAr ? 'ملاحظات' : 'Notes'}</label>
-                              <input value={itemForm.notes ?? ''} onChange={e => setItemForm(f => ({ ...f, notes: e.target.value }))} style={inpSt} />
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
-                            <SaveDraftButton draft={itemDraft} style={{ padding: '7px 14px', fontSize: 12 }} />
-                            <button onClick={() => setShowAddItem(null)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-                              {isAr ? 'إلغاء' : 'Cancel'}
-                            </button>
-                            <button onClick={() => handleAddItem(d.id)} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 600, background: 'var(--color-navy)', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer', opacity: saving ? 0.7 : 1 }}>
-                              {saving ? '⏳' : (isAr ? '✅ إضافة' : '✅ Add')}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Footer actions */}
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16, gap: 8 }}>
-                      {canEdit && (
-                        <button onClick={() => handleDelete(d.id)} style={{ fontSize: 12, color: '#dc2626', background: 'none', border: '1px solid #fecaca', padding: '5px 12px', borderRadius: 6, cursor: 'pointer' }}>
-                          {isAr ? 'حذف' : 'Delete'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                          </motion.li>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </ul>
                 )}
+              </Card>
+            </Rise>
 
-                {/* Close Decision inline form */}
+            {/* ── Side column: approvals + highlights ──────────────────────── */}
+            <div className="xl:col-span-4 space-y-4 min-w-0">
+              <ApprovalCard lang={lang} total={pendingSorted.length}
+                items={pendingSorted.slice(0, 5).map(d => ({
+                  id: d.id, title: titleOf(d), href: `/decisions?open=${d.id}`,
+                  meta: [d.approver, d.requiredByDate ? relDays(d.requiredByDate, lang) : ''].filter(Boolean).join(' · ') || undefined,
+                  tag: PRIORITY[d.impact]?.[lang],
+                }))} />
+
+              <Rise>
+                <Card>
+                  <CardHead icon={<Sparkles className="size-4" />} title={isAr ? 'أبرز القرارات' : 'Highlights'} subtitle={isAr ? 'آخر ما تم حسمه' : 'Most recently decided'} />
+                  {highlights.length === 0 ? (
+                    <div className="text-[13px] text-ink-3 py-6 text-center">{isAr ? 'لم يُحسم أي قرار بعد' : 'Nothing decided yet'}</div>
+                  ) : (
+                    <ul className="space-y-3">
+                      {highlights.map((d, i) => (
+                        <motion.li key={d.id} initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: EASE, delay: i * 0.05 }}>
+                          <button type="button" onClick={() => setExpanded(d.id)} className="w-full text-start flex items-start gap-3 rounded-2xl p-2 -m-2 hover:bg-surface-2 transition-colors">
+                            <IconTile tone="ok" size={32}><Lightbulb className="size-4" /></IconTile>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[13px] font-medium truncate">{titleOf(d)}</span>
+                              <span className="block text-[12px] text-ink-2 line-clamp-2 mt-0.5">{d.decision}</span>
+                              <span className="block text-[11px] text-ink-3 mt-0.5 num">{[d.decidedBy, d.decidedAt ? fmtDate(d.decidedAt, lang) : ''].filter(Boolean).join(' · ')}</span>
+                            </span>
+                          </button>
+                        </motion.li>
+                      ))}
+                    </ul>
+                  )}
+                </Card>
+              </Rise>
+            </div>
+          </Stagger>
+        </>
+      )}
+
+      {/* ── Decision side panel (details, decide, action items) ───────────── */}
+      <Modal side open={!!current} onOpenChange={v => { if (!v) { setExpanded(null); setShowClose(null); } }}
+        title={current ? titleOf(current) : ''}
+        subtitle={current ? [current.approver, current.linkedProjectName].filter(Boolean).join(' · ') : undefined}
+        footer={current && canEdit ? <>
+          {current.status === 'pending' && showClose !== current.id && (
+            <>
+              <Button size="sm" variant="accent" icon={<Check className="size-3.5" />} onClick={() => openDecide(current)}>{isAr ? 'حسم' : 'Decide'}</Button>
+              <Button size="sm" variant="ghost" icon={<Pause className="size-3.5" />} onClick={() => handleDefer(current.id)}>{isAr ? 'تأجيل' : 'Defer'}</Button>
+              <Button size="sm" variant="ghost" icon={<Ban className="size-3.5" />} onClick={() => handleCancel(current.id)}>{isAr ? 'إلغاء القرار' : 'Cancel decision'}</Button>
+            </>
+          )}
+          {(current.status === 'deferred' || current.status === 'decided') && (
+            <Button size="sm" variant="ghost" icon={<Undo2 className="size-3.5" />} onClick={() => handleReopen(current.id)}>{isAr ? 'إعادة فتح' : 'Reopen'}</Button>
+          )}
+          <div className="flex-1" />
+          <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => handleDelete(current.id)}>{isAr ? 'حذف' : 'Delete'}</Button>
+        </> : undefined}
+      >
+        {current && (() => {
+          const d = current;
+          const over = isOverdue(d);
+          const items = actionItems[d.id] ?? [];
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {over && <Chip tone="bad" size="xs" icon={<Clock className="size-3" />}>{isAr ? 'متأخر' : 'Overdue'}</Chip>}
+                <StatusChip map={DECISION_STATUS} value={d.status} lang={lang} size="xs" />
+                <StatusChip map={PRIORITY} value={d.impact} lang={lang} size="xs" dot={false} />
+                {d.requiredByDate && <Chip size="xs" icon={<CalendarDays className="size-3" />}><span className="num">{fmtDate(d.requiredByDate, lang)}</span></Chip>}
+              </div>
+
+              {/* Close-decision form */}
+              <AnimatePresence initial={false}>
                 {showClose === d.id && (
-                  <div style={{ padding: '16px 20px', background: '#f0fdf4', borderTop: '1px solid #86efac' }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#059669', marginBottom: 12 }}>
-                      {isAr ? '✅ تسجيل القرار المتخذ' : '✅ Record Decision'}
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-                      <div>
-                        <label style={lblSt}>{isAr ? 'القرار المتخذ *' : 'Decision *'}</label>
-                        <input value={closeForm.decision} onChange={e => setCloseForm(f => ({ ...f, decision: e.target.value }))} placeholder={isAr ? 'نص القرار...' : 'Decision text...'} style={inpSt} />
+                  <motion.div key="decide" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden">
+                    <div className="rounded-inner border border-ok/25 bg-ok/8 p-4">
+                      <div className="text-[13px] font-semibold text-ok mb-3">{isAr ? 'تسجيل القرار المتخذ' : 'Record the decision'}</div>
+                      <FormGrid>
+                        <Field label={isAr ? 'القرار المتخذ' : 'Decision'} required>
+                          <Input value={closeForm.decision} onChange={e => setCloseForm(f => ({ ...f, decision: e.target.value }))} placeholder={isAr ? 'نص القرار…' : 'Decision text…'} />
+                        </Field>
+                        <Field label={isAr ? 'متخذ القرار' : 'Decided by'}>
+                          <Input value={closeForm.decidedBy} onChange={e => setCloseForm(f => ({ ...f, decidedBy: e.target.value }))} />
+                        </Field>
+                        <Field label={isAr ? 'المبرر' : 'Rationale'} className="sm:col-span-2">
+                          <Input value={closeForm.rationale} onChange={e => setCloseForm(f => ({ ...f, rationale: e.target.value }))} />
+                        </Field>
+                      </FormGrid>
+                      <div className="flex flex-wrap justify-end gap-2 mt-4">
+                        <Button size="sm" variant="ghost" onClick={() => setShowClose(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+                        <Button size="sm" loading={saving} disabled={saving} icon={<Check className="size-3.5" />} onClick={() => handleClose(d.id)}>{isAr ? 'تأكيد القرار' : 'Confirm decision'}</Button>
                       </div>
-                      <div>
-                        <label style={lblSt}>{isAr ? 'المُقرِّر' : 'Decided By'}</label>
-                        <input value={closeForm.decidedBy} onChange={e => setCloseForm(f => ({ ...f, decidedBy: e.target.value }))} style={inpSt} />
-                      </div>
-                      <div style={{ gridColumn: '1 / -1' }}>
-                        <label style={lblSt}>{isAr ? 'المبرر / الرأي' : 'Rationale'}</label>
-                        <input value={closeForm.rationale} onChange={e => setCloseForm(f => ({ ...f, rationale: e.target.value }))} style={inpSt} />
-                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                      <button onClick={() => setShowClose(null)} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 7, cursor: 'pointer', color: '#4a5673' }}>
-                        {isAr ? 'إلغاء' : 'Cancel'}
-                      </button>
-                      <button onClick={() => handleClose(d.id)} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 600, background: '#059669', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>
-                        {saving ? '⏳' : (isAr ? '✅ تأكيد القرار' : '✅ Confirm Decision')}
-                      </button>
-                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Decision details */}
+              <div className="grid sm:grid-cols-2 gap-4">
+                {d.context && (
+                  <Section label={isAr ? 'السياق' : 'Context'} className="sm:col-span-2">
+                    <p className="text-[13px] text-ink-2 leading-relaxed whitespace-pre-line">{d.context}</p>
+                  </Section>
+                )}
+                {d.options?.length > 0 && (
+                  <Section label={isAr ? 'الخيارات' : 'Options'}>
+                    <ol className="space-y-1.5">
+                      {d.options.filter(o => o).map((o, i) => (
+                        <li key={i} className="flex items-start gap-2 text-[13px] text-ink-2">
+                          <span className="num grid place-items-center size-5 rounded-md bg-surface-3 text-[10.5px] shrink-0 mt-0.5">{i + 1}</span>{o}
+                        </li>
+                      ))}
+                    </ol>
+                  </Section>
+                )}
+                {d.recommendation && (
+                  <Section label={isAr ? 'التوصية' : 'Recommendation'}>
+                    <p className="rounded-inner bg-accent/40 text-accent-ink px-3 py-2 text-[13px]">{d.recommendation}</p>
+                  </Section>
+                )}
+                {d.status === 'decided' && d.decision && (
+                  <div className="sm:col-span-2 rounded-inner border border-ok/25 bg-ok/8 p-4">
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-ok mb-1"><CircleCheckBig className="size-3.5" />{isAr ? 'القرار المتخذ' : 'Decision made'}</div>
+                    <div className="text-[13.5px] font-medium">{d.decision}</div>
+                    {d.decidedRationale && <div className="text-[12.5px] text-ink-2 mt-1">{d.decidedRationale}</div>}
+                    {d.decidedBy && <div className="text-[11.5px] text-ok mt-1.5">— {d.decidedBy}</div>}
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
-      )}
 
-      {/* ── New Decision Modal ─────────────────────────────────────────────── */}
-      {showForm && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,31,61,.5)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-          <div dir={dir} style={{ background: '#fff', borderRadius: 16, padding: 28, width: '100%', maxWidth: 640, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(15,31,61,.25)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f1f3d' }}>
-                {isAr ? '⚡ قرار جديد' : '⚡ New Decision'}
-              </h2>
-              <button onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
-            </div>
-            <DraftNotice draft={decisionDraft} />
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={lblSt}>{isAr ? 'عنوان القرار (عربي) *' : 'Title (Arabic) *'}</label>
-                  <input dir="rtl" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder={isAr ? 'عنوان واضح وموجز...' : 'Clear, concise title...'} style={inpSt} />
-                </div>
-                <div>
-                  <label style={lblSt}>{isAr ? 'عنوان القرار (إنجليزي)' : 'Title (English)'}</label>
-                  <input dir="ltr" value={form.titleEn ?? ''} onChange={e => setForm(f => ({ ...f, titleEn: e.target.value }))} placeholder="Decision title..." style={inpSt} />
-                </div>
-              </div>
-
+              {/* Action items / RACI (ref 10) */}
               <div>
-                <label style={lblSt}>{isAr ? 'السياق والخلفية *' : 'Context & Background *'}</label>
-                <textarea value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} rows={3} placeholder={isAr ? 'ما الذي يستدعي هذا القرار؟' : 'Why is this decision needed?'} style={{ ...inpSt, resize: 'vertical' }} />
-              </div>
-
-              <div>
-                <label style={lblSt}>{isAr ? 'الخيارات المتاحة' : 'Options Available'}</label>
-                {form.options.map((opt, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-                    <input value={opt} onChange={e => { const opts = [...form.options]; opts[i] = e.target.value; setForm(f => ({ ...f, options: opts })); }}
-                      placeholder={`${isAr ? 'الخيار' : 'Option'} ${i + 1}`} style={{ ...inpSt, flex: 1 }} />
-                    {form.options.length > 1 && (
-                      <button onClick={() => setForm(f => ({ ...f, options: f.options.filter((_, j) => j !== i) }))}
-                        style={{ padding: '0 10px', background: '#fee2e2', border: 'none', borderRadius: 6, cursor: 'pointer', color: '#dc2626', fontSize: 16 }}>✕</button>
-                    )}
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="text-[14px] font-semibold flex items-center gap-2">
+                    <ListChecks className="size-4 text-brand" />
+                    {isAr ? 'بنود العمل' : 'Action items'}
+                    <span className="num grid place-items-center min-w-6 h-6 px-1.5 rounded-full bg-surface-3 text-[11px]">{items.length}</span>
                   </div>
+                  {canEdit && showAddItem !== d.id && (
+                    <Button size="sm" variant="dashed" icon={<Plus className="size-3.5" />}
+                      onClick={() => { setShowAddItem(d.id); setItemForm({ ...blankItem, linkedDecisionId: d.id }); }}>
+                      {isAr ? 'بند عمل' : 'Action item'}
+                    </Button>
+                  )}
+                </div>
+
+                {/* RACI legend */}
+                <div className="flex flex-wrap gap-3 mb-3">
+                  {(Object.keys(RACI_META) as (keyof typeof RACI_META)[]).map(role => (
+                    <span key={role} className="inline-flex items-center gap-1.5 text-[11px] text-ink-3">
+                      <span className={cn('grid place-items-center size-[18px] rounded-md text-[10px] font-bold', RACI_META[role].cls)}>{RACI_META[role].label}</span>
+                      {RACI_META[role].title[lang]}
+                    </span>
+                  ))}
+                </div>
+
+                {items.length === 0 ? (
+                  <div className="rounded-inner border border-dashed border-line-strong text-center text-[13px] text-ink-3 py-6">{isAr ? 'لا توجد بنود عمل بعد' : 'No action items yet'}</div>
+                ) : (
+                  <div className="rounded-inner bg-surface-2/60 p-1">
+                    <Checklist lang={lang}
+                      onToggle={canEdit ? (id, done) => { if (itemLoading !== id) void handleItemStatus(d.id, id, done ? 'done' : 'open'); } : undefined}
+                      items={items.map(item => {
+                        const imOver = isActionItemOverdue(item);
+                        const nameOf = (r: { name: string; nameEn?: string }) => (isAr ? r.name : (r.nameEn ?? r.name));
+                        return {
+                          id: item.id,
+                          title: isAr ? item.title.ar : (item.title.en || item.title.ar),
+                          done: item.status === 'done',
+                          meta: [item.dueDate ? `${isAr ? 'الاستحقاق' : 'Due'} ${fmtDate(item.dueDate, lang)}${imOver ? (isAr ? ' · متأخر' : ' · overdue') : ''}` : '', item.notes ?? ''].filter(Boolean).join(' · ') || undefined,
+                          chip: (
+                            <span className="hidden sm:flex flex-wrap items-center gap-1.5 max-w-[45%]">
+                              {item.responsible && <RACIBadge role="responsible" name={nameOf(item.responsible)} />}
+                              {item.accountable && <RACIBadge role="accountable" name={nameOf(item.accountable)} />}
+                              {(item.consulted ?? []).map((c, i) => <RACIBadge key={`c${i}`} role="consulted" name={nameOf(c)} />)}
+                              {(item.informed ?? []).map((inf, i) => <RACIBadge key={`i${i}`} role="informed" name={nameOf(inf)} />)}
+                            </span>
+                          ),
+                          action: (
+                            <span className="flex items-center gap-1">
+                              <select
+                                value={item.status}
+                                disabled={itemLoading === item.id || !canEdit}
+                                onChange={e => handleItemStatus(d.id, item.id, e.target.value as ActionItemStatus)}
+                                aria-label={isAr ? 'حالة البند' : 'Item status'}
+                                className={cn('h-7 rounded-full border border-line bg-surface px-2 text-[11px] outline-none focus:border-brand cursor-pointer disabled:opacity-60',
+                                  imOver && item.status !== 'done' && 'border-bad/40 text-bad')}>
+                                {(Object.keys(ACTION_STATUS) as ActionItemStatus[]).map(k => (
+                                  <option key={k} value={k}>{ACTION_STATUS[k][lang]}</option>
+                                ))}
+                              </select>
+                              {canEdit && (
+                                <IconButton label={isAr ? 'حذف البند' : 'Delete item'} variant="ghost" className="size-8 hover:text-bad" onClick={() => handleDeleteItem(d.id, item.id)}>
+                                  <X className="size-3.5" />
+                                </IconButton>
+                              )}
+                            </span>
+                          ),
+                        };
+                      })} />
+                  </div>
+                )}
+
+                {/* Add action item form (inline) */}
+                <AnimatePresence initial={false}>
+                  {showAddItem === d.id && (
+                    <motion.div key="add-item" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.25, ease: EASE }} className="overflow-hidden">
+                      <div className="mt-3 rounded-inner border border-line bg-surface-2 p-4">
+                        <div className="text-[13px] font-semibold mb-3">{isAr ? 'بند عمل جديد' : 'New action item'}</div>
+                        <DraftNotice draft={itemDraft} />
+                        <FormGrid>
+                          <Field label={isAr ? 'العنوان (بالعربية)' : 'Title (Arabic)'} required>
+                            <Input dir="rtl" value={itemForm.titleAr} onChange={e => setItemForm(f => ({ ...f, titleAr: e.target.value }))} placeholder={isAr ? 'بند العمل…' : 'Action item…'} />
+                          </Field>
+                          <Field label={isAr ? 'العنوان (بالإنجليزية)' : 'Title (English)'}>
+                            <Input dir="ltr" value={itemForm.titleEn ?? ''} onChange={e => setItemForm(f => ({ ...f, titleEn: e.target.value }))} placeholder="Action item…" />
+                          </Field>
+                          <Field label={isAr ? '(R) المسؤول عن التنفيذ' : '(R) Responsible'} required>
+                            <Input value={itemForm.responsible.name} onChange={e => setItemForm(f => ({ ...f, responsible: { ...f.responsible, name: e.target.value } }))} placeholder={isAr ? 'الاسم…' : 'Name…'} />
+                          </Field>
+                          <Field label={isAr ? '(A) المحاسَب عن النتيجة' : '(A) Accountable'}>
+                            <Input value={itemForm.accountable?.name ?? ''} onChange={e => setItemForm(f => ({ ...f, accountable: { role: 'accountable', name: e.target.value } }))} placeholder={isAr ? 'الاسم…' : 'Name…'} />
+                          </Field>
+                          <Field label={isAr ? 'الأولوية' : 'Priority'}>
+                            <Select value={itemForm.priority} onChange={e => setItemForm(f => ({ ...f, priority: e.target.value as 'low' | 'medium' | 'high' | 'critical' }))}>
+                              {IMPACT_KEYS.map(k => <option key={k} value={k}>{PRIORITY[k][lang]}</option>)}
+                            </Select>
+                          </Field>
+                          <Field label={isAr ? 'تاريخ الاستحقاق' : 'Due date'}>
+                            <Input type="date" value={itemForm.dueDateStr} onChange={e => setItemForm(f => ({ ...f, dueDateStr: e.target.value }))} />
+                          </Field>
+                          <Field label={isAr ? 'ملاحظات' : 'Notes'} className="sm:col-span-2">
+                            <Input value={itemForm.notes ?? ''} onChange={e => setItemForm(f => ({ ...f, notes: e.target.value }))} />
+                          </Field>
+                        </FormGrid>
+                        <div className="flex flex-wrap items-center justify-end gap-2 mt-4">
+                          <SaveDraftButton draft={itemDraft} />
+                          <Button size="sm" variant="ghost" onClick={() => setShowAddItem(null)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+                          <Button size="sm" loading={saving} disabled={saving} icon={<Check className="size-3.5" />} onClick={() => handleAddItem(d.id)}>{isAr ? 'إضافة' : 'Add'}</Button>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* ── New decision modal ───────────────────────────────────────────── */}
+      <Modal open={showForm} onOpenChange={setShowForm} size="lg"
+        title={isAr ? 'قرار جديد' : 'New decision'}
+        subtitle={isAr ? 'وثّق السياق والخيارات والتوصية، وحدد المعتمِد والتاريخ المطلوب.' : 'Document the context, options and recommendation, then set the approver and required date.'}
+        footer={<>
+          <SaveDraftButton draft={decisionDraft} />
+          <div className="flex-1" />
+          <Button variant="ghost" onClick={() => setShowForm(false)}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          <Button onClick={handleCreate} loading={saving} disabled={saving || !form.title.trim()} icon={<Check className="size-4" />}>
+            {saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ القرار' : 'Save decision')}
+          </Button>
+        </>}
+      >
+        <DraftNotice draft={decisionDraft} />
+        <div className="space-y-4">
+          <FormGrid>
+            <Field label={isAr ? 'عنوان القرار (بالعربية)' : 'Title (Arabic)'} required>
+              <Input dir="rtl" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} placeholder={isAr ? 'عنوان واضح وموجز…' : 'Clear, concise title…'} />
+            </Field>
+            <Field label={isAr ? 'عنوان القرار (بالإنجليزية)' : 'Title (English)'}>
+              <Input dir="ltr" value={form.titleEn ?? ''} onChange={e => setForm(f => ({ ...f, titleEn: e.target.value }))} placeholder="Decision title…" />
+            </Field>
+          </FormGrid>
+
+          <Field label={isAr ? 'السياق والخلفية' : 'Context and background'} required>
+            <Textarea value={form.context} onChange={e => setForm(f => ({ ...f, context: e.target.value }))} rows={3} placeholder={isAr ? 'ما الذي يستدعي هذا القرار؟' : 'Why is this decision needed?'} />
+          </Field>
+
+          <Field label={isAr ? 'الخيارات المتاحة' : 'Available options'}>
+            <div className="space-y-2">
+              <AnimatePresence initial={false}>
+                {form.options.map((opt, i) => (
+                  <motion.div key={i} layout initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.2, ease: EASE }} className="flex items-center gap-2">
+                    <span className="num grid place-items-center size-7 rounded-full bg-surface-2 border border-line text-[11px] text-ink-3 shrink-0">{i + 1}</span>
+                    <Input value={opt} onChange={e => { const opts = [...form.options]; opts[i] = e.target.value; setForm(f => ({ ...f, options: opts })); }}
+                      placeholder={`${isAr ? 'الخيار' : 'Option'} ${i + 1}`} />
+                    {form.options.length > 1 && (
+                      <IconButton label={isAr ? 'حذف الخيار' : 'Remove option'} variant="ghost" className="hover:text-bad" onClick={() => setForm(f => ({ ...f, options: f.options.filter((_, j) => j !== i) }))}>
+                        <X className="size-4" />
+                      </IconButton>
+                    )}
+                  </motion.div>
                 ))}
-                <button onClick={() => setForm(f => ({ ...f, options: [...f.options, ''] }))}
-                  style={{ fontSize: 12, color: '#c9983a', background: 'none', border: '1px dashed #c9983a', padding: '4px 12px', borderRadius: 6, cursor: 'pointer' }}>
-                  {isAr ? '+ خيار' : '+ Option'}
-                </button>
-              </div>
-
-              <div>
-                <label style={lblSt}>{isAr ? 'التوصية (اختياري)' : 'Recommendation (optional)'}</label>
-                <input value={form.recommendation ?? ''} onChange={e => setForm(f => ({ ...f, recommendation: e.target.value }))} placeholder={isAr ? 'الخيار الموصى به...' : 'Recommended option...'} style={inpSt} />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div>
-                  <label style={lblSt}>{isAr ? 'المعتمِد *' : 'Approver *'}</label>
-                  <input value={form.approver} onChange={e => setForm(f => ({ ...f, approver: e.target.value }))} placeholder={isAr ? 'اسم المعتمِد...' : 'Approver name...'} style={inpSt} />
-                </div>
-                <div>
-                  <label style={lblSt}>{isAr ? 'تاريخ القرار المطلوب' : 'Required By Date'}</label>
-                  <input type="date" value={form.requiredByDateStr} onChange={e => setForm(f => ({ ...f, requiredByDateStr: e.target.value }))} style={inpSt} />
-                </div>
-                <div>
-                  <label style={lblSt}>{isAr ? 'الأثر' : 'Impact'}</label>
-                  <select value={form.impact} onChange={e => setForm(f => ({ ...f, impact: e.target.value }))} style={inpSt}>
-                    {Object.entries(IMPACT_META).map(([k, v]) => <option key={k} value={k}>{isAr ? v.ar : v.en}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={lblSt}>{isAr ? 'المشروع المرتبط' : 'Linked Project'}</label>
-                  <select value={form.linkedProjectId ?? ''} onChange={e => setForm(f => ({ ...f, linkedProjectId: e.target.value }))} style={inpSt}>
-                    <option value="">{isAr ? '— بدون ربط' : '— None'}</option>
-                    {projects.map(p => <option key={p.id} value={p.id}>{isAr ? (p.name?.ar ?? p.name?.en ?? p.id) : (p.name?.en ?? p.name?.ar ?? p.id)}</option>)}
-                  </select>
-                </div>
-              </div>
+              </AnimatePresence>
+              <Button type="button" size="sm" variant="dashed" icon={<Plus className="size-3.5" />} onClick={() => setForm(f => ({ ...f, options: [...f.options, ''] }))}>
+                {isAr ? 'إضافة خيار' : 'Add option'}
+              </Button>
             </div>
+          </Field>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-              <SaveDraftButton draft={decisionDraft} />
-              <button onClick={() => setShowForm(false)} style={{ padding: '9px 20px', fontSize: 13, background: 'transparent', border: '1px solid #e2e8f4', borderRadius: 8, cursor: 'pointer', color: '#4a5673' }}>
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button onClick={handleCreate} disabled={saving || !form.title.trim()} style={{ padding: '9px 24px', fontSize: 13, fontWeight: 700, background: saving ? '#94a3b8' : 'var(--color-navy)', color: '#fff', border: 'none', borderRadius: 8, cursor: saving ? 'not-allowed' : 'pointer' }}>
-                {saving ? (isAr ? '⏳ جار الحفظ...' : '⏳ Saving...') : (isAr ? '✅ حفظ القرار' : '✅ Save Decision')}
-              </button>
-            </div>
-          </div>
+          <Field label={isAr ? 'التوصية (اختياري)' : 'Recommendation (optional)'}>
+            <Input value={form.recommendation ?? ''} onChange={e => setForm(f => ({ ...f, recommendation: e.target.value }))} placeholder={isAr ? 'الخيار الموصى به…' : 'Recommended option…'} />
+          </Field>
+
+          <FormGrid>
+            <Field label={isAr ? 'المعتمِد' : 'Approver'} required>
+              <Input value={form.approver} onChange={e => setForm(f => ({ ...f, approver: e.target.value }))} placeholder={isAr ? 'اسم المعتمِد…' : 'Approver name…'} />
+            </Field>
+            <Field label={isAr ? 'تاريخ القرار المطلوب' : 'Required by'}>
+              <Input type="date" value={form.requiredByDateStr} onChange={e => setForm(f => ({ ...f, requiredByDateStr: e.target.value }))} />
+            </Field>
+            <Field label={isAr ? 'الأثر' : 'Impact'}>
+              <Select value={form.impact} onChange={e => setForm(f => ({ ...f, impact: e.target.value }))}>
+                {IMPACT_KEYS.map(k => <option key={k} value={k}>{PRIORITY[k][lang]}</option>)}
+              </Select>
+            </Field>
+            <Field label={isAr ? 'المشروع المرتبط' : 'Linked project'}>
+              <Select value={form.linkedProjectId ?? ''} onChange={e => setForm(f => ({ ...f, linkedProjectId: e.target.value }))}>
+                <option value="">{isAr ? 'بدون ربط' : 'None'}</option>
+                {projects.map(p => <option key={p.id} value={p.id}>{isAr ? (p.name?.ar ?? p.name?.en ?? p.id) : (p.name?.en ?? p.name?.ar ?? p.id)}</option>)}
+              </Select>
+            </Field>
+          </FormGrid>
         </div>
-      )}
-    </div>
+      </Modal>
     </AppShell>
   );
 }
 
-// ─── RACI Badge Component ─────────────────────────────────────────────────────
+// ─── Small pieces ─────────────────────────────────────────────────────────────
+
+function Section({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <div className="text-[11.5px] font-medium text-ink-3 mb-1.5">{label}</div>
+      {children}
+    </div>
+  );
+}
 
 function RACIBadge({ role, name }: { role: keyof typeof RACI_META; name: string }) {
   const m = RACI_META[role];
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11 }}>
-      <span style={{ width: 16, height: 16, borderRadius: 3, background: m.bg, color: m.color, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 9, flexShrink: 0 }}>{m.label}</span>
-      <span style={{ color: '#374151' }}>{name}</span>
+    <span className="inline-flex items-center gap-1 text-[11px] text-ink-2 max-w-full" title={name}>
+      <span className={cn('grid place-items-center size-4 rounded text-[9px] font-bold shrink-0', m.cls)}>{m.label}</span>
+      <span className="truncate">{name}</span>
     </span>
   );
 }
-
-// ─── Style helpers ────────────────────────────────────────────────────────────
-
-function btnSm(color: string, bg: string): React.CSSProperties {
-  return { padding: '5px 12px', fontSize: 11, fontWeight: 600, background: bg, color, border: `1px solid ${color}40`, borderRadius: 6, cursor: 'pointer' };
-}
-
-const lblSt: React.CSSProperties = {
-  display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4,
-};
-const inpSt: React.CSSProperties = {
-  width: '100%', padding: '8px 11px', fontSize: 13, border: '1px solid #e2e8f4',
-  borderRadius: 7, background: '#fff', color: '#0f1f3d', outline: 'none',
-  boxSizing: 'border-box', fontFamily: 'inherit',
-};

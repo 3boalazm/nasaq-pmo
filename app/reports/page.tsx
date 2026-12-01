@@ -1,55 +1,47 @@
 'use client';
 
+/**
+ * Reports — UI v2. Ref 12 (toolbar), ref 18 ("monthly report review" line
+ * charts), ref 16 (hatched bar chart), ref 17 (table). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { FileText, Plus, FilePen, Clock, Send, CheckCheck, Building2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
-import { getReports, archiveReport } from '@/lib/services/reportService';
+import { getReports } from '@/lib/services/reportService';
 import { getClients } from '@/lib/services/clientService';
 import type { Report, ReportStatus, Client } from '@/lib/types';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from '@/components/shell/Shell';
+import {
+  PageHeader, Button, Card, CardHead, Stagger, Rise, KpiCard, SectionTitle, LineChart, BarChart, PillTabs, FilterBar,
+  SelectPill, DataTable, StatusChip, EmptyState, ErrorState, PageSkeleton, C,
+  REPORT_STATUS, tx, toDate, fmtDate, fmtNum, type Column, type Lang,
+} from '@/components/nq';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const STATUS_META: Record<ReportStatus, { ar: string; en: string; bg: string; color: string }> = {
-  draft:                { ar: 'مسودة',           en: 'Draft',               bg: '#f1f5f9', color: '#475569' },
-  pending_pmo_approval: { ar: 'بانتظار الاعتماد', en: 'Pending PMO Approval', bg: '#fef3c7', color: '#92400e' },
-  delivered:            { ar: 'تم التسليم',       en: 'Delivered',           bg: '#dcfce7', color: '#15803d' },
-  acknowledged:         { ar: 'تم الاطلاع',       en: 'Acknowledged',        bg: '#dbeafe', color: '#1d4ed8' },
-};
-
-function getName(v: any, isAr: boolean): string {
-  if (!v) return '';
-  if (typeof v === 'string') return v;
-  return isAr ? v.ar : v.en;
-}
-
-function formatDate(d: any, isAr: boolean): string {
-  if (!d) return '—';
-  try {
-    const date = d.toDate ? d.toDate() : new Date(d);
-    return date.toLocaleDateString(isAr ? 'ar-SA' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
-  } catch { return '—'; }
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
+const PAGE_TITLE = { ar: 'التقارير', en: 'Reports' };
+const STATUSES: ReportStatus[] = ['draft', 'pending_pmo_approval', 'delivered', 'acknowledged'];
 
 export default function ReportsPage() {
   const router = useRouter();
   const { user, profile, isLoading, locale } = useAuth();
-  const isAr = locale === 'ar';
-  const dir  = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
 
   const [reports, setReports] = useState<Report[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error,   setError]   = useState('');
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<ReportStatus | 'all'>('all');
+  const [search, setSearch] = useState('');
 
   const load = useCallback(async () => {
     if (!profile?.orgId) return;
     setLoading(true);
+    setError('');
     try {
       const [r, c] = await Promise.all([
         getReports(profile.orgId),
@@ -57,6 +49,8 @@ export default function ReportsPage() {
       ]);
       setReports(r);
       setClients(c);
+    } catch (e) {
+      setError(String(e));
     } finally {
       setLoading(false);
     }
@@ -66,126 +60,157 @@ export default function ReportsPage() {
     if (!isLoading && user && profile) load();
   }, [isLoading, user, profile, load]);
 
-  const clientMap = Object.fromEntries(clients.map(c => [c.id, c]));
-
   const filtered = reports.filter(r => {
     if (clientFilter !== 'all' && r.clientId !== clientFilter) return false;
     if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (q && !`${tx(r.title, 'ar')} ${tx(r.title, 'en')} ${tx(r.clientName, 'ar')} ${tx(r.clientName, 'en')}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
-  if (isLoading || loading) return <Spinner isAr={isAr} />;
+  // Six-month review (ref 18): created / approved / delivered per month
+  const months = useMemo(() => Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); d.setMonth(d.getMonth() - (5 - i));
+    return d;
+  }), []);
+  const perMonth = (pick: (r: Report) => unknown) => months.map((s, i) => {
+    const e = months[i + 1] ?? new Date(s.getFullYear(), s.getMonth() + 1, 1);
+    return reports.filter(r => { const d = toDate(pick(r)); return d && d >= s && d < e; }).length;
+  });
+  const monthLabels = months.map(d => d.toLocaleDateString(isAr ? 'ar-EG-u-nu-latn' : 'en-GB', { month: 'short' }));
+  const created   = perMonth(r => r.generatedAt ?? r.createdAt);
+  const approved  = perMonth(r => r.approvedAt);
+  const delivered = perMonth(r => r.deliveredAt);
+
+  // Reports per client (ref 16)
+  const byClient = useMemo(() => {
+    const m = new Map<string, { label: string; value: number }>();
+    for (const r of reports) {
+      const k = r.clientId || '—';
+      const cur = m.get(k) ?? { label: tx(r.clientName, lang) || '—', value: 0 };
+      cur.value++; m.set(k, cur);
+    }
+    return Array.from(m.values()).sort((a, b) => b.value - a.value).slice(0, 6);
+  }, [reports, lang]);
+  const topIdx = byClient.length ? 0 : undefined;
+
+  const count = (s: ReportStatus) => reports.filter(r => r.status === s).length;
+  const active = (clientFilter !== 'all' ? 1 : 0) + (search.trim() ? 1 : 0);
+  const clear = () => { setClientFilter('all'); setSearch(''); };
+
+  const columns: Column<Report>[] = [
+    {
+      key: 'title', header: isAr ? 'التقرير' : 'Report', sort: r => tx(r.title, lang),
+      cell: r => (
+        <div className="flex items-center gap-3 min-w-[240px]">
+          <span className="grid place-items-center size-9 rounded-xl bg-brand-soft text-brand shrink-0"><FileText className="size-4" /></span>
+          <div className="min-w-0">
+            <div className="font-medium line-clamp-1">{tx(r.title, lang) || '—'}</div>
+            <div className="text-[11.5px] text-ink-3 inline-flex items-center gap-1 truncate"><Building2 className="size-3" />{tx(r.clientName, lang) || '—'}</div>
+          </div>
+        </div>
+      ),
+    },
+    { key: 'generated', header: isAr ? 'تاريخ الإنشاء' : 'Generated', sort: r => toDate(r.generatedAt)?.getTime() ?? 0, cell: r => <span className="num text-[12.5px] text-ink-2">{fmtDate(r.generatedAt, lang)}</span> },
+    { key: 'delivered', header: isAr ? 'تاريخ التسليم' : 'Delivered', hideBelow: 'md', sort: r => toDate(r.deliveredAt)?.getTime() ?? 0, cell: r => <span className="num text-[12.5px] text-ink-3">{fmtDate(r.deliveredAt, lang)}</span> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: r => STATUSES.indexOf(r.status), cell: r => <StatusChip map={REPORT_STATUS} value={r.status} lang={lang} size="xs" /> },
+  ];
 
   return (
-    <AppShell pageTitle={{ ar: 'التقارير', en: 'Reports' }}>
-    <div dir={dir} style={{ padding: '24px 32px', maxWidth: 1000, margin: '0 auto' }}>
+    <AppShell pageTitle={PAGE_TITLE}>
+      {(isLoading || loading) && <PageSkeleton />}
+      {!isLoading && !loading && error && <ErrorState lang={lang} message={error} onRetry={load} />}
 
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: 'var(--color-navy)' }}>
-            {isAr ? 'تقارير العملاء' : 'Client Reports'}
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            {isAr ? `${reports.length} تقرير` : `${reports.length} report(s)`}
-          </p>
-        </div>
-        <button onClick={() => router.push('/clients')} style={btnPri}>
-          {isAr ? '+ تقرير جديد' : '+ New Report'}
-        </button>
-      </div>
+      {!isLoading && !loading && !error && (
+        <>
+          <PageHeader
+            title={isAr ? 'تقارير العملاء' : 'Client reports'}
+            subtitle={isAr ? `${fmtNum(reports.length, lang)} تقرير: من المسودة إلى الاعتماد ثم التسليم للعميل.` : `${reports.length} report(s): from draft to approval and delivery to the client.`}
+            actions={<Button onClick={() => router.push('/clients')} icon={<Plus className="size-4" />}>{isAr ? 'تقرير جديد' : 'New report'}</Button>}
+          />
 
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-        <select value={clientFilter} onChange={e => setClientFilter(e.target.value)}
-          style={{ ...inputSt, minWidth: 160 }}>
-          <option value="all">{isAr ? 'كل العملاء' : 'All Clients'}</option>
-          {clients.map(c => <option key={c.id} value={c.id}>{getName(c.name, isAr)}</option>)}
-        </select>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value as any)}
-          style={{ ...inputSt, minWidth: 160 }}>
-          <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-          {Object.entries(STATUS_META).map(([k, v]) => (
-            <option key={k} value={k}>{isAr ? v.ar : v.en}</option>
-          ))}
-        </select>
-      </div>
+          {reports.length === 0 ? (
+            <Card>
+              <EmptyState lang={lang} icon={<FileText className="size-6" />}
+                title={isAr ? 'لا توجد تقارير بعد' : 'No reports yet'}
+                body={isAr ? 'تُنشأ التقارير من ملف العميل؛ اختر عميلًا ثم أنشئ تقرير الحالة.' : 'Reports are generated from the client profile; pick a client and generate a status report.'}
+                action={<Button onClick={() => router.push('/clients')} icon={<Building2 className="size-4" />}>{isAr ? 'الانتقال إلى العملاء' : 'Go to clients'}</Button>} />
+            </Card>
+          ) : (
+            <>
+              <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                <KpiCard tone="feature" label={REPORT_STATUS.draft[lang]} value={count('draft')} icon={<FilePen className="size-4" />} />
+                <KpiCard label={REPORT_STATUS.pending_pmo_approval[lang]} value={count('pending_pmo_approval')} icon={<Clock className="size-4" />} />
+                <KpiCard label={REPORT_STATUS.delivered[lang]} value={count('delivered')} icon={<Send className="size-4" />} />
+                <KpiCard label={REPORT_STATUS.acknowledged[lang]} value={count('acknowledged')} icon={<CheckCheck className="size-4" />} />
+              </Stagger>
 
-      {/* Empty state */}
-      {reports.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '64px 20px' }}>
-          <div style={{ fontSize: 48, marginBottom: 16 }}>📄</div>
-          <h3 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 700, color: 'var(--color-navy)' }}>
-            {isAr ? 'لا توجد تقارير بعد' : 'No reports yet'}
-          </h3>
-          <p style={{ margin: '0 0 24px', color: '#64748b', maxWidth: 380, marginInline: 'auto' }}>
-            {isAr
-              ? 'أنشئ تقريراً من ملف العميل في Client 360'
-              : 'Generate a report from the client profile in Client 360'}
-          </p>
-          <button onClick={() => router.push('/clients')} style={{ ...btnPri, padding: '10px 24px' }}>
-            {isAr ? 'الذهاب للعملاء' : 'Go to Clients'}
-          </button>
-        </div>
+              {/* Monthly review (ref 18) */}
+              <SectionTitle>{isAr ? 'مراجعة التقارير خلال ستة أشهر' : 'Six-month report review'}</SectionTitle>
+              <Stagger className="grid md:grid-cols-3 gap-4">
+                <ReviewCard title={isAr ? 'التقارير المُنشأة' : 'Reports created'} total={created.reduce((a, b) => a + b, 0)} lang={lang}>
+                  <LineChart labels={monthLabels} height={140} series={[{ data: created, color: C.brand, area: true, label: isAr ? 'مُنشأة' : 'Created' }]} />
+                </ReviewCard>
+                <ReviewCard title={isAr ? 'التقارير المعتمدة' : 'Reports approved'} total={approved.reduce((a, b) => a + b, 0)} lang={lang}>
+                  <LineChart labels={monthLabels} height={140} series={[{ data: approved, color: C.warn, area: true, label: isAr ? 'معتمدة' : 'Approved' }]} />
+                </ReviewCard>
+                <ReviewCard title={isAr ? 'التقارير المُسلَّمة' : 'Reports delivered'} total={delivered.reduce((a, b) => a + b, 0)} lang={lang}>
+                  <LineChart labels={monthLabels} height={140} series={[{ data: delivered, color: C.info, area: true, label: isAr ? 'مُسلَّمة' : 'Delivered' }]} />
+                </ReviewCard>
+              </Stagger>
+
+              {byClient.length > 1 && (
+                <Rise className="mt-4">
+                  <Card>
+                    <CardHead title={isAr ? 'التقارير حسب العميل' : 'Reports by client'} subtitle={isAr ? 'أعلى ستة عملاء من حيث عدد التقارير' : 'Top six clients by number of reports'} />
+                    <BarChart data={byClient} highlight={topIdx} height={180} format={n => fmtNum(n, lang)} />
+                  </Card>
+                </Rise>
+              )}
+
+              <SectionTitle>{isAr ? 'سجل التقارير' : 'Report log'}</SectionTitle>
+
+              {/* Toolbar (ref 12) */}
+              <Rise className="mb-3">
+                <PillTabs<ReportStatus | 'all'> value={statusFilter} onChange={setStatusFilter} items={[
+                  { key: 'all', label: isAr ? 'الكل' : 'All', count: reports.length },
+                  ...STATUSES.map(s => ({ key: s as ReportStatus | 'all', label: REPORT_STATUS[s][lang], count: count(s) })),
+                ]} />
+              </Rise>
+              <FilterBar lang={lang} search={search} onSearch={setSearch} active={active} onClear={clear}
+                placeholder={isAr ? 'عنوان التقرير أو اسم العميل' : 'Report title or client'}>
+                <SelectPill value={clientFilter} onChange={setClientFilter} label={isAr ? 'العميل' : 'Client'} options={[
+                  { value: 'all', label: isAr ? 'جميع العملاء' : 'All clients' },
+                  ...clients.map(c => ({ value: c.id, label: tx(c.name, lang) })),
+                ]} />
+              </FilterBar>
+
+              <Rise>
+                <Card>
+                  <DataTable lang={lang} rows={filtered} columns={columns} rowKey={r => r.id} onRowClick={r => router.push(`/reports/${r.id}`)}
+                    exportName="reports" initialSort={{ key: 'generated', dir: 'desc' }}
+                    empty={<EmptyState lang={lang} compact title={isAr ? 'لا توجد تقارير مطابقة' : 'No matching reports'}
+                      action={<Button variant="secondary" onClick={() => { clear(); setStatusFilter('all'); }}>{isAr ? 'مسح الفلاتر' : 'Clear filters'}</Button>} />} />
+                </Card>
+              </Rise>
+            </>
+          )}
+        </>
       )}
-
-      {/* Reports list */}
-      {filtered.length > 0 && (
-        <div style={{ display: 'grid', gap: 12 }}>
-          {filtered.map(r => {
-            const sm = STATUS_META[r.status];
-            return (
-              <div key={r.id} onClick={() => router.push(`/reports/${r.id}`)}
-                style={{ ...card, cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}
-                onMouseEnter={e => e.currentTarget.style.boxShadow = '0 4px 16px rgba(15,31,61,0.1)'}
-                onMouseLeave={e => e.currentTarget.style.boxShadow = '0 1px 4px rgba(15,31,61,0.06)'}
-              >
-                <div style={{ flex: 1 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--color-navy)' }}>
-                      {getName(r.title, isAr)}
-                    </span>
-                    <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 20, fontWeight: 600, background: sm.bg, color: sm.color }}>
-                      {isAr ? sm.ar : sm.en}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: 12, fontSize: 12, color: '#64748b' }}>
-                    <span>🏢 {getName(r.clientName, isAr)}</span>
-                    <span>📅 {formatDate(r.generatedAt, isAr)}</span>
-                    {r.deliveredAt && <span>✓ {isAr ? 'سُلِّم' : 'Delivered'} {formatDate(r.deliveredAt, isAr)}</span>}
-                  </div>
-                </div>
-                <span style={{ color: '#94a3b8', fontSize: 18, flexShrink: 0 }}>›</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
     </AppShell>
   );
 }
 
-function Spinner({ isAr }: { isAr: boolean }) {
+function ReviewCard({ title, total, lang, children }: { title: string; total: number; lang: Lang; children: React.ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8' }}>{isAr ? 'جار التحميل...' : 'Loading...'}</span>
-    </div>
+    <Rise>
+      <Card className="h-full">
+        <div className="flex items-baseline justify-between gap-2 mb-3">
+          <h3 className="text-[14px] font-semibold">{title}</h3>
+          <span className="num text-[26px] font-light leading-none">{fmtNum(total, lang)}</span>
+        </div>
+        {children}
+      </Card>
+    </Rise>
   );
 }
-
-const card: React.CSSProperties = {
-  background: '#fff', border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 12, padding: 16, boxShadow: '0 1px 4px rgba(15,31,61,0.06)',
-};
-const inputSt: React.CSSProperties = {
-  padding: '8px 11px', fontSize: 13,
-  border: '1px solid var(--color-border, #e2e8f0)',
-  borderRadius: 8, background: '#fff', color: 'var(--color-navy, #0f1f3d)',
-  outline: 'none', boxSizing: 'border-box' as const,
-};
-const btnPri: React.CSSProperties = {
-  padding: '8px 18px', fontSize: 13, fontWeight: 600,
-  background: 'var(--color-navy, #0f1f3d)', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};

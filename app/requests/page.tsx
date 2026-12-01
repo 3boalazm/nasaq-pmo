@@ -1,8 +1,19 @@
 'use client';
 
+/**
+ * Project requests — UI v2. Refs 4 (master–detail with a dark list and status
+ * tabs), 13 (summary tiles per stage), 11/17 (request flow stepper).
+ * See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import {
+  Plus, X, Inbox, Building2, UserRound, Target, Coins, Link2, Send, Undo2, Check, Clock, Ban,
+  Repeat2, AlertTriangle, ClipboardList, ChevronDown, ArrowRight, ArrowLeft, PenLine, Lightbulb, Zap,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { getClients }   from '@/lib/services/clientService';
 import { getGoals }     from '@/lib/services/goalService';
@@ -16,48 +27,47 @@ import type { Client, ClientGoal, ProjectRequest, RequestStatus, RequestUrgency,
 import { listUniversityEntities } from '@/lib/services/organizationService';
 import { assessRequestGovernanceReadiness } from '@/lib/services/governanceReadinessService';
 import type { GovernanceReadinessResult } from '@/lib/types';
-import { AppShell } from '@/components/layout/AppShell';
+import { AppShell } from '@/components/shell/Shell';
 import { useFormDraft, type FormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import { ADD_NEW, AddNewOption, QuickClientModal } from '@/components/forms/QuickCreate';
+import {
+  PageHeader, Card, CardHead, Button, Chip, StatusChip, PillTabs, Stagger, Rise, MasterDetail, DarkList,
+  SummaryTile, JourneyStepper, Ring, ProgressRow, StatStrip, EmptyState, ErrorState, PageSkeleton,
+  Field, FormGrid, Input, Select, Textarea, FormActions, Alert, Modal,
+  REQUEST_STATUS, REQUEST_FLOW, PRIORITY, C, fmtDate, fmtNum, cn, motion, AnimatePresence, EASE,
+  type Lang, type Tone,
+} from '@/components/nq';
+
+const PAGE_TITLE = { ar: 'طلبات المشاريع', en: 'Project requests' };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const STATUS_TABS: { value: RequestStatus | 'all'; ar: string; en: string }[] = [
-  { value: 'all',          ar: 'الكل',           en: 'All' },
-  { value: 'draft',        ar: 'مسودة',          en: 'Draft' },
-  { value: 'submitted',    ar: 'مُرسَل',          en: 'Submitted' },
-  { value: 'under_review', ar: 'قيد المراجعة',   en: 'Under Review' },
-  { value: 'approved',     ar: 'معتمد',           en: 'Approved' },
-  { value: 'rejected',     ar: 'مرفوض',          en: 'Rejected' },
-  { value: 'deferred',     ar: 'مؤجل',           en: 'Deferred' },
-];
+type Tab = RequestStatus | 'all';
 
-const URGENCY: { value: RequestUrgency; ar: string; en: string; color: string }[] = [
-  { value: 'critical', ar: 'حرج',   en: 'Critical', color: '#dc2626' },
-  { value: 'high',     ar: 'عالي',  en: 'High',     color: '#ea580c' },
-  { value: 'medium',   ar: 'متوسط', en: 'Medium',   color: '#d97706' },
-  { value: 'low',      ar: 'منخفض', en: 'Low',      color: '#64748b' },
-];
+const TAB_KEYS: Tab[] = ['all', 'draft', 'submitted', 'under_review', 'approved', 'rejected', 'deferred', 'converted'];
+
+const URGENCY_KEYS: RequestUrgency[] = ['critical', 'high', 'medium', 'low'];
 
 const SIZES: { value: EstimatedSize; ar: string; en: string }[] = [
-  { value: 'small',       ar: 'صغير',      en: 'Small (< 3 months)' },
-  { value: 'medium',      ar: 'متوسط',     en: 'Medium (3–6 months)' },
-  { value: 'large',       ar: 'كبير',      en: 'Large (6–12 months)' },
-  { value: 'extra_large', ar: 'ضخم جداً',  en: 'Extra Large (12+ months)' },
+  { value: 'small',       ar: 'صغير (أقل من 3 أشهر)',      en: 'Small (< 3 months)' },
+  { value: 'medium',      ar: 'متوسط (3–6 أشهر)',          en: 'Medium (3–6 months)' },
+  { value: 'large',       ar: 'كبير (6–12 شهرًا)',          en: 'Large (6–12 months)' },
+  { value: 'extra_large', ar: 'كبير جدًا (أكثر من 12 شهرًا)', en: 'Extra large (12+ months)' },
 ];
 
-const STATUS_META: Record<string, { ar: string; en: string; bg: string; color: string }> = {
-  draft:        { ar: 'مسودة',         en: 'Draft',          bg: '#f1f5f9', color: '#475569' },
-  submitted:    { ar: 'مُرسَل',         en: 'Submitted',      bg: '#dbeafe', color: '#1d4ed8' },
-  under_review: { ar: 'قيد المراجعة',  en: 'Under Review',   bg: '#fef3c7', color: '#92400e' },
-  approved:     { ar: 'معتمد ✓',       en: 'Approved ✓',     bg: '#dcfce7', color: '#15803d' },
-  rejected:     { ar: 'مرفوض',         en: 'Rejected',       bg: '#fee2e2', color: '#dc2626' },
-  deferred:     { ar: 'مؤجل',          en: 'Deferred',       bg: '#f5f3ff', color: '#6d28d9' },
-  converted:    { ar: 'تحوّل لمشروع',  en: 'Converted',      bg: '#d1fae5', color: '#065f46' },
-};
+/** Stage tiles (ref 13); colors are token-based */
+const STAGE_TILES: { key: RequestStatus; color: string }[] = [
+  { key: 'draft',        color: 'rgb(var(--surface-3))' },
+  { key: 'submitted',    color: 'rgb(var(--info) / .16)' },
+  { key: 'under_review', color: 'rgb(var(--violet) / .16)' },
+  { key: 'approved',     color: 'rgb(var(--accent) / .7)' },
+  { key: 'deferred',     color: 'rgb(var(--warn) / .18)' },
+  { key: 'rejected',     color: 'rgb(var(--bad) / .14)' },
+  { key: 'converted',    color: 'rgb(var(--brand-soft))' },
+];
 
-type Modal = null | { type: 'approve' | 'reject' | 'defer'; requestId: string };
+type ModalState = null | { type: 'approve' | 'reject' | 'defer'; requestId: string };
 
 // ─── Initial form state ───────────────────────────────────────────────────────
 
@@ -74,29 +84,41 @@ const EMPTY_FORM: CreateRequestInput = {
 function getConvertErrorMsg(err: unknown, isAr: boolean): string {
   const msg = String(err);
   if (msg.includes('REQUEST_NOT_FOUND'))
-    return isAr ? 'الطلب غير موجود' : 'Request not found';
+    return isAr ? 'الطلب غير موجود.' : 'Request not found.';
   if (msg.includes('REQUEST_NOT_APPROVED'))
     return isAr
-      ? 'الطلب غير معتمد — التحويل متاح للطلبات المعتمدة فقط'
-      : 'Request is not approved — only approved requests can be converted';
+      ? 'الطلب غير معتمد؛ التحويل متاح للطلبات المعتمدة فقط.'
+      : 'The request is not approved; only approved requests can be converted.';
   if (msg.includes('REQUEST_ALREADY_CONVERTED'))
-    return isAr ? 'تم تحويل هذا الطلب مسبقاً' : 'This request has already been converted';
-  return isAr ? 'فشل التحويل — حاول مرة أخرى' : `Conversion failed — please try again`;
+    return isAr ? 'سبق تحويل هذا الطلب إلى مشروع.' : 'This request has already been converted.';
+  return isAr ? 'تعذّر التحويل، يُرجى المحاولة مرة أخرى.' : 'Conversion failed, please try again.';
+}
+
+function scoreTone(score: number): string {
+  return score >= 70 ? C.bad : score >= 50 ? C.warn : C.night;
+}
+function scoreBg(score: number): string {
+  return score >= 70 ? 'bg-bad' : score >= 50 ? 'bg-warn' : 'bg-brand';
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function RequestsPage() {
   const { user, profile, isLoading, locale } = useAuth();
-  const isAr = locale === 'ar';
-  const dir  = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+  const params = useSearchParams();
   const isPmoDirector = profile?.role === 'pmo_director' || profile?.role === 'org_admin';
 
   const [requests, setRequests] = useState<ProjectRequest[]>([]);
   const [clients,  setClients]  = useState<Client[]>([]);
   const [loading,  setLoading]  = useState(true);
   const [error,    setError]    = useState('');
-  const [activeTab, setActiveTab] = useState<RequestStatus | 'all'>('all');
+  const [activeTab, setActiveTab] = useState<Tab>(() => {
+    const s = params?.get('status') as Tab | null;
+    return s && TAB_KEYS.includes(s) ? s : 'all';
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // Create form state
   const [showForm, setShowForm] = useState(false);
@@ -106,7 +128,7 @@ export default function RequestsPage() {
   const [formError, setFormError] = useState('');
 
   // Approval modal state
-  const [modal,     setModal]     = useState<Modal>(null);
+  const [modal,     setModal]     = useState<ModalState>(null);
   const [rationale, setRationale] = useState('');
   const [deferDate, setDeferDate] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
@@ -115,7 +137,6 @@ export default function RequestsPage() {
   const [converting,    setConverting]    = useState<string | null>(null); // requestId currently being converted
   const [convertErrors, setConvertErrors] = useState<Record<string, string>>({});
 
-  // Sprint 2J: organization entities for dropdown pickers
   // Sprint 2J: organization entities for dropdown pickers
   const [entities, setEntities] = useState<UniversityEntity[]>([]);
   const [addClient, setAddClient] = useState(false);
@@ -143,6 +164,7 @@ export default function RequestsPage() {
     if (isLoading) return;
     if (!user || !profile) return;
     loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, profile, isLoading]);
 
   // Sprint 2J: load org entities separately; never blocks the form
@@ -199,9 +221,9 @@ export default function RequestsPage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setFormError('');
-    if (!form.clientId) { setFormError(isAr ? 'اختر عميلاً' : 'Select a client'); return; }
-    if (!form.title.trim()) { setFormError(isAr ? 'عنوان الطلب مطلوب' : 'Title is required'); return; }
-    if (!form.sponsorName.trim()) { setFormError(isAr ? 'الراعي مطلوب' : 'Sponsor is required'); return; }
+    if (!form.clientId) { setFormError(isAr ? 'يُرجى اختيار العميل.' : 'Select a client.'); return; }
+    if (!form.title.trim()) { setFormError(isAr ? 'عنوان الطلب مطلوب.' : 'Title is required.'); return; }
+    if (!form.sponsorName.trim()) { setFormError(isAr ? 'اسم الراعي مطلوب.' : 'Sponsor is required.'); return; }
     setSaving(true);
     try {
       await createRequest(profile!.orgId, user!.uid, form);
@@ -210,7 +232,7 @@ export default function RequestsPage() {
       resetForm();
       await loadAll();
     } catch {
-      setFormError(isAr ? 'فشل الحفظ' : 'Failed to save');
+      setFormError(isAr ? 'تعذّر حفظ الطلب.' : 'Failed to save.');
     } finally {
       setSaving(false);
     }
@@ -231,6 +253,8 @@ export default function RequestsPage() {
     await recallRequest(profile!.orgId, req.id, user!.uid);
     setRequests(rs => rs.map(r => r.id === req.id ? { ...r, status: 'draft' } : r));
   }
+
+  function closeModal() { setModal(null); setRationale(''); setDeferDate(''); }
 
   async function handleModalConfirm() {
     if (!modal) return;
@@ -281,190 +305,203 @@ export default function RequestsPage() {
   }
 
   const filtered = requests.filter(r => activeTab === 'all' || r.status === activeTab);
-  const tabCount = (s: RequestStatus | 'all') =>
+  const tabCount = (s: Tab) =>
     s === 'all' ? requests.length : requests.filter(r => r.status === s).length;
 
-  if (isLoading || loading) return <Spinner isAr={isAr} />;
-  if (error) return <ErrBox message={error} isAr={isAr} onRetry={loadAll} />;
+  const selected = useMemo(
+    () => filtered.find(r => r.id === selectedId) ?? filtered[0] ?? null,
+    [filtered, selectedId],
+  );
+  const hasSelection = !!selectedId && filtered.some(r => r.id === selectedId);
+
+  const pickTab = (t: Tab) => { setActiveTab(t); setSelectedId(null); };
 
   return (
-    <AppShell pageTitle={{ ar: 'طلبات المشاريع', en: 'Project Requests' }}>
-    <div dir={dir} style={{ padding: '28px 32px', maxWidth: 1100, margin: '0 auto' }}>
-
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--color-navy)' }}>
-            {isAr ? 'طلبات المشاريع' : 'Project Requests'}
-          </h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
-            {isAr ? 'كل مشروع يبدأ بطلب مرتبط بهدف استراتيجي' : 'Every project starts with a request linked to a strategic goal'}
-          </p>
-        </div>
-        <button onClick={() => { setShowForm(!showForm); if (showForm) resetForm(); }} style={btnPrimary}>
-          {showForm ? (isAr ? '✕ إلغاء' : '✕ Cancel') : (isAr ? '+ طلب جديد' : '+ New Request')}
-        </button>
-      </div>
-
-      {/* Create form */}
-      {showForm && (
-        <CreateForm
-          isAr={isAr} form={form} setForm={setForm}
-          entities={entities}
-          clients={clients} clientGoals={clientGoals}
-          onClientChange={onClientChange} toggleGoal={toggleGoal}
-          liveScore={liveScore} formError={formError} saving={saving}
-          draft={draft}
-          onSubmit={handleCreate} onCancel={() => { setShowForm(false); resetForm(); }}
-        />
-      )}
-      {addClient && (
-        <QuickClientModal
-          onClose={() => setAddClient(false)}
-          onCreated={(id, list) => {
-            setClients(list);
-            onClientChange(id, list);
-            setAddClient(false);
-          }}
-        />
-      )}
-
-      {/* Status tabs */}
-      <div style={{ display: 'flex', gap: 4, borderBottom: '2px solid var(--color-border)', marginBottom: 20, flexWrap: 'wrap' }}>
-        {STATUS_TABS.map(tab => {
-          const count  = tabCount(tab.value);
-          const active = activeTab === tab.value;
-          return (
-            <button key={tab.value} onClick={() => setActiveTab(tab.value)} style={{
-              padding: '7px 14px', fontSize: 13,
-              fontWeight: active ? 700 : 400,
-              border: 'none', background: 'transparent', cursor: 'pointer',
-              color: active ? 'var(--color-navy)' : '#94a3b8',
-              borderBottom: active ? '2px solid var(--color-gold)' : '2px solid transparent',
-              marginBottom: -2, whiteSpace: 'nowrap',
-            }}>
-              {isAr ? tab.ar : tab.en}
-              {count > 0 && (
-                <span style={{
-                  marginInlineStart: 6, fontSize: 11, padding: '1px 6px',
-                  borderRadius: 10, background: active ? 'var(--color-gold)' : '#e2e8f4',
-                  color: active ? '#fff' : '#64748b',
-                }}>{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Empty state */}
-      {filtered.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '60px 20px', color: '#94a3b8' }}>
-          <div style={{ fontSize: 40, marginBottom: 12 }}>📥</div>
-          <p style={{ fontSize: 15, color: 'var(--color-navy)', marginBottom: 6 }}>
-            {activeTab === 'all'
-              ? (isAr ? 'لا توجد طلبات مشاريع بعد' : 'No project requests yet')
-              : (isAr ? `لا توجد طلبات في حالة "${STATUS_META[activeTab]?.ar}"` : `No requests with status "${activeTab}"`)}
-          </p>
-          {activeTab === 'all' && (
-            <button onClick={() => setShowForm(true)} style={{ ...btnPrimary, marginTop: 12 }}>
-              {isAr ? '+ إنشاء أول طلب' : '+ Create First Request'}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Request cards */}
-      <div style={{ display: 'grid', gap: 14 }}>
-        {filtered.map(req => (
-          <RequestCard
-            key={req.id}
-            req={req}
-            isAr={isAr}
-            isPmoDirector={isPmoDirector}
-            entities={entities}
-            canEdit={req.createdBy === user?.uid}
-            converting={converting === req.id}
-            convertError={convertErrors[req.id] ?? ''}
-            onSubmit={() => handleSubmit(req)}
-            onRecall={() => handleRecall(req)}
-            onApprove={() => setModal({ type: 'approve', requestId: req.id })}
-            onReject={() => setModal({ type: 'reject', requestId: req.id })}
-            onDefer={() => setModal({ type: 'defer', requestId: req.id })}
-            onConvert={() => handleConvert(req)}
+    <AppShell pageTitle={PAGE_TITLE}>
+      {(isLoading || loading) && <PageSkeleton kpis={4} panels={2} />}
+      {!(isLoading || loading) && error && <ErrorState lang={lang} message={error} onRetry={() => { setError(''); void loadAll(); }} />}
+      {!(isLoading || loading) && !error && (
+        <>
+          <PageHeader
+            title={isAr ? 'طلبات المشاريع' : 'Project requests'}
+            subtitle={isAr ? 'يبدأ كل مشروع بطلب مرتبط بهدف استراتيجي، ثم يمر بالمراجعة والاعتماد قبل تحويله إلى مشروع.' : 'Every project starts with a request linked to a strategic goal, then goes through review and approval before it becomes a project.'}
+            actions={
+              <Button
+                variant={showForm ? 'secondary' : 'primary'}
+                icon={showForm ? <X className="size-4" /> : <Plus className="size-4" />}
+                onClick={() => { setShowForm(!showForm); if (showForm) resetForm(); }}
+              >
+                {showForm ? (isAr ? 'إلغاء' : 'Cancel') : (isAr ? 'طلب جديد' : 'New request')}
+              </Button>
+            }
           />
-        ))}
-      </div>
 
-      {/* Approval Modal */}
-      {modal && (
-        <div style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
-        }}>
-          <div style={{
-            background: '#fff', borderRadius: 14, padding: 28,
-            maxWidth: 460, width: '90%', boxShadow: '0 20px 60px rgba(0,0,0,0.2)',
-          }}>
-            <h3 style={{ margin: '0 0 16px', fontSize: 16, color: 'var(--color-navy)' }}>
-              {modal.type === 'approve' && (isAr ? 'اعتماد الطلب' : 'Approve Request')}
-              {modal.type === 'reject'  && (isAr ? 'رفض الطلب' : 'Reject Request')}
-              {modal.type === 'defer'   && (isAr ? 'تأجيل الطلب' : 'Defer Request')}
-            </h3>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 6 }}>
-              {isAr ? 'المبرر (مطلوب)' : 'Rationale (required)'}
-            </label>
-            <textarea
-              value={rationale}
-              onChange={e => setRationale(e.target.value)}
-              rows={4}
-              style={{ ...inputStyle, resize: 'vertical', marginBottom: 12 }}
-              placeholder={isAr ? 'اكتب سبب القرار...' : 'Enter the rationale for this decision...'}
-            />
-            {modal.type === 'defer' && (
-              <>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 6 }}>
-                  {isAr ? 'التأجيل حتى' : 'Defer Until'}
-                </label>
-                <input type="date" value={deferDate} onChange={e => setDeferDate(e.target.value)}
-                  style={{ ...inputStyle, marginBottom: 12 }} />
-              </>
+          {/* Requests by stage (ref 13) */}
+          {requests.length > 0 && (
+            <Stagger className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-3 mb-5">
+              {STAGE_TILES.map(t => (
+                <Rise key={t.key}>
+                  <button type="button" onClick={() => pickTab(t.key)} className={cn('block w-full text-start rounded-2xl transition-shadow', activeTab === t.key && 'ring-2 ring-night dark:ring-accent')}>
+                    <SummaryTile label={REQUEST_STATUS[t.key][lang]} value={tabCount(t.key)} color={t.color}
+                      sub={requests.length ? `${Math.round((tabCount(t.key) / requests.length) * 100)}%` : undefined} />
+                  </button>
+                </Rise>
+              ))}
+            </Stagger>
+          )}
+
+          {/* Create form */}
+          <AnimatePresence initial={false}>
+            {showForm && (
+              <motion.div key="form" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3, ease: EASE }} className="mb-5">
+                <CreateForm
+                  lang={lang} form={form} setForm={setForm}
+                  entities={entities}
+                  clients={clients} clientGoals={clientGoals}
+                  onClientChange={onClientChange} toggleGoal={toggleGoal}
+                  liveScore={liveScore} formError={formError} saving={saving}
+                  draft={draft}
+                  onSubmit={handleCreate} onCancel={() => { setShowForm(false); resetForm(); }}
+                />
+              </motion.div>
             )}
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
+          </AnimatePresence>
+          {addClient && (
+            <QuickClientModal
+              onClose={() => setAddClient(false)}
+              onCreated={(id, list) => {
+                setClients(list);
+                onClientChange(id, list);
+                setAddClient(false);
+              }}
+            />
+          )}
+
+          {/* Status tabs with counts (ref 4) */}
+          <Rise className="mb-4">
+            <PillTabs<Tab> value={activeTab} onChange={pickTab} items={TAB_KEYS.map(k => ({
+              key: k,
+              label: k === 'all' ? (isAr ? 'الكل' : 'All') : REQUEST_STATUS[k][lang],
+              count: tabCount(k) || undefined,
+            }))} />
+          </Rise>
+
+          {filtered.length === 0 ? (
+            <Card>
+              <EmptyState lang={lang} icon={<Inbox className="size-6" />}
+                title={activeTab === 'all'
+                  ? (isAr ? 'لا توجد طلبات مشاريع بعد' : 'No project requests yet')
+                  : (isAr ? `لا توجد طلبات بحالة «${REQUEST_STATUS[activeTab]?.ar}»` : `No requests with status “${REQUEST_STATUS[activeTab]?.en}”`)}
+                body={activeTab === 'all'
+                  ? (isAr ? 'أنشئ أول طلب وحدد العميل والراعي والأهداف المرتبطة به.' : 'Create the first request and set its client, sponsor and linked goals.')
+                  : (isAr ? 'اختر تبويبًا آخر لعرض بقية الطلبات.' : 'Pick another tab to see the other requests.')}
+                action={activeTab === 'all'
+                  ? <Button icon={<Plus className="size-4" />} onClick={() => setShowForm(true)}>{isAr ? 'إنشاء أول طلب' : 'Create first request'}</Button>
+                  : <Button variant="secondary" onClick={() => pickTab('all')}>{isAr ? 'عرض الكل' : 'Show all'}</Button>} />
+            </Card>
+          ) : (
+            <MasterDetail
+              hasSelection={hasSelection}
+              list={
+                <DarkList<ProjectRequest>
+                  items={filtered}
+                  selected={selected?.id ?? null}
+                  rowKey={r => r.id}
+                  onSelect={setSelectedId}
+                  render={(r, on) => (
+                    <div className="flex items-start gap-3">
+                      <span className={cn('grid place-items-center size-10 rounded-full text-white num text-[13px] font-semibold shrink-0 ring-2 ring-white/10', scoreBg(r.priorityScore.total))}>
+                        {r.priorityScore.total}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium text-[13.5px] truncate">{isAr ? r.title : (r.titleEn || r.title)}</span>
+                        <span className={cn('block text-[11.5px] truncate mt-0.5', on ? 'text-white/80' : 'text-white/50')}>{r.clientName} · {r.sponsorName}</span>
+                        <span className="flex items-center gap-1.5 mt-2">
+                          <StatusChip map={REQUEST_STATUS} value={r.status} lang={lang} size="xs" />
+                          <StatusChip map={PRIORITY} value={r.urgency} lang={lang} size="xs" dot={false} />
+                        </span>
+                      </span>
+                    </div>
+                  )}
+                />
+              }
+              detail={selected && (
+                <RequestDetail
+                  key={selected.id}
+                  req={selected}
+                  lang={lang}
+                  isPmoDirector={isPmoDirector}
+                  entities={entities}
+                  canEdit={selected.createdBy === user?.uid}
+                  converting={converting === selected.id}
+                  convertError={convertErrors[selected.id] ?? ''}
+                  onBack={() => setSelectedId(null)}
+                  onSubmit={() => handleSubmit(selected)}
+                  onRecall={() => handleRecall(selected)}
+                  onApprove={() => setModal({ type: 'approve', requestId: selected.id })}
+                  onReject={() => setModal({ type: 'reject', requestId: selected.id })}
+                  onDefer={() => setModal({ type: 'defer', requestId: selected.id })}
+                  onConvert={() => handleConvert(selected)}
+                />
+              )}
+            />
+          )}
+
+          {/* Approval modal */}
+          <Modal
+            open={!!modal}
+            onOpenChange={v => { if (!v) closeModal(); }}
+            size="sm"
+            title={
+              modal?.type === 'approve' ? (isAr ? 'اعتماد الطلب' : 'Approve request')
+              : modal?.type === 'reject' ? (isAr ? 'رفض الطلب' : 'Reject request')
+              : (isAr ? 'تأجيل الطلب' : 'Defer request')
+            }
+            subtitle={isAr ? 'يُسجَّل المبرر في سجل اعتماد الطلب.' : 'The rationale is saved on the request’s approval record.'}
+            footer={<>
+              <Button
+                variant={modal?.type === 'reject' ? 'danger' : modal?.type === 'defer' ? 'dark' : 'primary'}
+                loading={modalBusy}
                 onClick={handleModalConfirm}
-                disabled={modalBusy || !rationale.trim() || (modal.type === 'defer' && !deferDate)}
-                style={{
-                  ...btnPrimary,
-                  background: modal.type === 'approve' ? '#15803d' : modal.type === 'reject' ? '#dc2626' : '#6d28d9',
-                  opacity: !rationale.trim() ? 0.5 : 1,
-                }}>
-                {modalBusy ? '...' : (isAr ? 'تأكيد' : 'Confirm')}
-              </button>
-              <button onClick={() => { setModal(null); setRationale(''); setDeferDate(''); }} style={btnSecondary}>
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
+                disabled={modalBusy || !rationale.trim() || (modal?.type === 'defer' && !deferDate)}
+              >
+                {isAr ? 'تأكيد' : 'Confirm'}
+              </Button>
+              <Button variant="ghost" onClick={closeModal}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+            </>}
+          >
+            <div className="space-y-4">
+              <Field label={isAr ? 'المبرر' : 'Rationale'} required>
+                <Textarea value={rationale} onChange={e => setRationale(e.target.value)} rows={4}
+                  placeholder={isAr ? 'اكتب سبب القرار…' : 'Enter the rationale for this decision…'} />
+              </Field>
+              {modal?.type === 'defer' && (
+                <Field label={isAr ? 'التأجيل حتى' : 'Defer until'} required>
+                  <Input type="date" value={deferDate} onChange={e => setDeferDate(e.target.value)} />
+                </Field>
+              )}
             </div>
-          </div>
-        </div>
+          </Modal>
+        </>
       )}
-    </div>
     </AppShell>
   );
 }
 
-// ─── Request Card ─────────────────────────────────────────────────────────────
+// ─── Request detail (master–detail right panel) ───────────────────────────────
 
-function RequestCard({
-  req, isAr, isPmoDirector, entities, canEdit, converting, convertError,
+function RequestDetail({
+  req, lang, isPmoDirector, entities, canEdit, converting, convertError, onBack,
   onSubmit, onRecall, onApprove, onReject, onDefer, onConvert,
 }: {
   req: ProjectRequest;
-  isAr: boolean;
+  lang: Lang;
   isPmoDirector: boolean;
   entities: UniversityEntity[];
   canEdit: boolean;
   converting: boolean;
   convertError: string;
+  onBack: () => void;
   onSubmit: () => void;
   onRecall: () => void;
   onApprove: () => void;
@@ -472,8 +509,7 @@ function RequestCard({
   onDefer: () => void;
   onConvert: () => void;
 }) {
-  const sm    = STATUS_META[req.status];
-  const urg   = URGENCY.find(u => u.value === req.urgency);
+  const isAr = lang === 'ar';
   const score = req.priorityScore.total;
 
   // Sprint 2A: any demand context field set?
@@ -494,201 +530,162 @@ function RequestCard({
   // Sprint 2K: governance readiness (pure, no async)
   const readiness = assessRequestGovernanceReadiness(req);
 
+  const flowIdx = (REQUEST_FLOW as readonly string[]).indexOf(req.status);
+  const current = flowIdx >= 0 ? flowIdx : 2; // rejected / deferred stop at the review step
+
+  const showDirectorActions = isPmoDirector && (req.status === 'submitted' || req.status === 'under_review');
+  const hasActions = (req.status === 'draft' && canEdit) || (req.status === 'submitted' && canEdit) || showDirectorActions || canConvert;
+
   return (
-    <div style={{ ...card }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
+    <div className="space-y-4">
+      <Card>
+        <button type="button" onClick={onBack} className="lg:hidden inline-flex items-center gap-1.5 text-[12px] text-ink-3 hover:text-ink mb-3">
+          <ArrowRight className="size-3.5 rtl:block ltr:hidden" /><ArrowLeft className="size-3.5 rtl:hidden ltr:block" />
+          {isAr ? 'العودة إلى القائمة' : 'Back to the list'}
+        </button>
 
-        {/* Left: info */}
-        <div style={{ flex: 1, minWidth: 260 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-              {isAr ? req.title : (req.titleEn || req.title)}
-            </h3>
-            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, fontWeight: 600, background: sm?.bg, color: sm?.color }}>
-              {isAr ? sm?.ar : sm?.en}
-            </span>
-            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 20, background: `${urg?.color}18`, color: urg?.color, fontWeight: 600 }}>
-              {isAr ? urg?.ar : urg?.en}
-            </span>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <StatusChip map={REQUEST_STATUS} value={req.status} lang={lang} />
+              <StatusChip map={PRIORITY} value={req.urgency} lang={lang} dot={false} />
+            </div>
+            <h2 className="text-[22px] font-semibold leading-snug">{isAr ? req.title : (req.titleEn || req.title)}</h2>
+            {req.businessNeed && <p className="text-[13px] text-ink-2 mt-2 leading-relaxed">{req.businessNeed}</p>}
           </div>
-          <p style={{ margin: '0 0 6px', fontSize: 13, color: '#374151', lineHeight: 1.5 }}>
-            {req.businessNeed}
-          </p>
-          <div style={{ display: 'flex', gap: 16, fontSize: 12, color: '#64748b', flexWrap: 'wrap' }}>
-            <span>🏢 {req.clientName}</span>
-            <span>👤 {req.sponsorName}</span>
-            {req.linkedGoalNames.length > 0 && (
-              <span>🎯 {req.linkedGoalNames.join(', ')}</span>
-            )}
-            <span>💰 {req.estimatedValue.toLocaleString()} SAR</span>
-            {req.approvalRecord && (
-              <span style={{ color: req.approvalRecord.decision === 'approved' ? '#15803d' : '#dc2626' }}>
-                ✍️ {req.approvalRecord.decidedByName} · {new Date(req.approvalRecord.decidedAt).toLocaleDateString()}
+          <div className="flex flex-col items-center gap-1">
+            <Ring value={score} size={76} stroke={8} color={scoreTone(score)}>
+              <span className="text-center leading-none">
+                <span className="num block text-[20px] font-medium">{score}</span>
+                <span className="num block text-[9.5px] text-ink-3">/100</span>
               </span>
-            )}
+            </Ring>
+            <span className="text-[11px] text-ink-3">{isAr ? 'درجة الأولوية' : 'Priority score'}</span>
           </div>
-          {req.approvalRecord?.rationale && (
-            <div style={{ marginTop: 8, padding: '6px 10px', background: '#f8fafc', borderRadius: 6, fontSize: 12, color: '#475569' }}>
-              💬 {req.approvalRecord.rationale}
-            </div>
-          )}
-
-          {/* Sprint 2B — Converted project reference */}
-          {projectRef && (
-            <div style={{
-              marginTop: 8, padding: '5px 10px',
-              background: '#d1fae5', borderRadius: 6,
-              fontSize: 12, color: '#065f46', fontWeight: 500,
-              display: 'inline-flex', alignItems: 'center', gap: 6,
-            }}>
-              🔗 {isAr ? 'مشروع مرتبط:' : 'Linked Project:'} <code style={{ fontSize: 11 }}>{projectRef}</code>
-            </div>
-          )}
         </div>
 
-        {/* Right: score + actions */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-          {/* Priority score bubble */}
-          <div style={{ textAlign: 'center' }}>
-            <div style={{
-              width: 52, height: 52, borderRadius: '50%',
-              background: score >= 70 ? '#dc2626' : score >= 50 ? '#d97706' : '#0f1f3d',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-              color: '#fff', boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            }}>
-              <span style={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }}>{score}</span>
-              <span style={{ fontSize: 8, opacity: 0.8 }}>/100</span>
-            </div>
-            <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 4 }}>
-              {isAr ? 'الأولوية' : 'Priority'}
-            </div>
-          </div>
+        <div className="mt-5 rounded-inner bg-surface-2 p-4">
+          <JourneyStepper lang={lang} current={current}
+            steps={REQUEST_FLOW.map(s => ({ label: REQUEST_STATUS[s][lang] }))}
+            caption={(req.status === 'rejected' || req.status === 'deferred')
+              ? <StatusChip map={REQUEST_STATUS} value={req.status} lang={lang} size="xs" />
+              : <span className="text-[12.5px] font-medium">{isAr ? 'مسار الطلب' : 'Request flow'}</span>} />
+        </div>
 
-          {/* Actions */}
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        <StatStrip className="mt-4" items={[
+          { label: isAr ? 'العميل' : 'Client', value: <span className="inline-flex items-center gap-1.5"><Building2 className="size-3.5 text-ink-3" />{req.clientName || '—'}</span> },
+          { label: isAr ? 'الراعي' : 'Sponsor', value: <span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5 text-ink-3" />{req.sponsorName || '—'}</span> },
+          { label: isAr ? 'القيمة المقدّرة' : 'Estimated value', value: <span className="inline-flex items-center gap-1.5"><Coins className="size-3.5 text-ink-3" />{fmtNum(req.estimatedValue, lang)} {isAr ? 'ر.س' : 'SAR'}</span> },
+        ]} />
+
+        {req.linkedGoalNames.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 mt-4">
+            <Target className="size-3.5 text-ink-3" />
+            {req.linkedGoalNames.map((g, i) => <Chip key={i} tone="brand" size="xs">{g}</Chip>)}
+          </div>
+        )}
+
+        {req.approvalRecord && (
+          <div className={cn('mt-4 rounded-inner border p-3.5', req.approvalRecord.decision === 'approved' ? 'border-ok/25 bg-ok/8' : 'border-bad/20 bg-bad/5')}>
+            <div className={cn('flex items-center gap-2 text-[12.5px] font-medium', req.approvalRecord.decision === 'approved' ? 'text-ok' : 'text-bad')}>
+              <PenLine className="size-3.5" />
+              {req.approvalRecord.decidedByName} · <span className="num">{fmtDate(req.approvalRecord.decidedAt, lang)}</span>
+            </div>
+            {req.approvalRecord.rationale && <p className="text-[12.5px] text-ink-2 mt-1.5 leading-relaxed">{req.approvalRecord.rationale}</p>}
+          </div>
+        )}
+
+        {/* Sprint 2B — Converted project reference */}
+        {projectRef && (
+          <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-brand-soft text-brand dark:text-brand-strong px-3 py-1.5 text-[12px] font-medium">
+            <Link2 className="size-3.5" />
+            {isAr ? 'المشروع المرتبط:' : 'Linked project:'} <code className="num text-[11px]">{projectRef}</code>
+          </div>
+        )}
+
+        {hasActions && (
+          <FormActions>
             {/* Existing workflow actions */}
             {req.status === 'draft' && canEdit && (
-              <button onClick={onSubmit} style={{ ...btnPrimary, padding: '6px 12px', fontSize: 12 }}>
-                {isAr ? 'إرسال للمراجعة' : 'Submit'}
-              </button>
+              <Button size="sm" icon={<Send className="size-3.5" />} onClick={onSubmit}>{isAr ? 'إرسال للمراجعة' : 'Submit'}</Button>
             )}
             {req.status === 'submitted' && canEdit && (
-              <button onClick={onRecall} style={{ ...btnSecondary, padding: '6px 12px', fontSize: 12 }}>
-                {isAr ? 'سحب' : 'Recall'}
-              </button>
+              <Button size="sm" variant="secondary" icon={<Undo2 className="size-3.5" />} onClick={onRecall}>{isAr ? 'سحب الطلب' : 'Recall'}</Button>
             )}
-            {isPmoDirector && (req.status === 'submitted' || req.status === 'under_review') && (
+            {showDirectorActions && (
               <>
-                <button onClick={onApprove} style={{ ...btnPrimary, padding: '6px 12px', fontSize: 12, background: '#15803d' }}>
-                  {isAr ? 'اعتماد' : 'Approve'}
-                </button>
-                <button onClick={onDefer} style={{ ...btnPrimary, padding: '6px 12px', fontSize: 12, background: '#6d28d9' }}>
-                  {isAr ? 'تأجيل' : 'Defer'}
-                </button>
-                <button onClick={onReject} style={{ ...btnSecondary, padding: '6px 12px', fontSize: 12, color: '#dc2626', borderColor: '#dc2626' }}>
-                  {isAr ? 'رفض' : 'Reject'}
-                </button>
+                <Button size="sm" icon={<Check className="size-3.5" />} onClick={onApprove}>{isAr ? 'اعتماد' : 'Approve'}</Button>
+                <Button size="sm" variant="dark" icon={<Clock className="size-3.5" />} onClick={onDefer}>{isAr ? 'تأجيل' : 'Defer'}</Button>
+                <Button size="sm" variant="danger" icon={<Ban className="size-3.5" />} onClick={onReject}>{isAr ? 'رفض' : 'Reject'}</Button>
               </>
             )}
 
             {/* Sprint 2B — Convert to Project (approved + not converted + pmo_director only) */}
             {canConvert && (
-              <button
-                onClick={onConvert}
-                disabled={converting}
-                style={{
-                  ...btnPrimary,
-                  padding: '6px 12px', fontSize: 12,
-                  background: '#0f766e',
-                  opacity: converting ? 0.6 : 1,
-                  cursor: converting ? 'wait' : 'pointer',
-                }}
-              >
-                {converting
-                  ? (isAr ? '⏳ جار التحويل...' : '⏳ Converting...')
-                  : (isAr ? '🔄 تحويل لمشروع' : '🔄 Convert to Project')}
-              </button>
+              <Button size="sm" variant="accent" icon={<Repeat2 className="size-3.5" />} loading={converting} disabled={converting} onClick={onConvert}>
+                {converting ? (isAr ? 'جارٍ التحويل…' : 'Converting…') : (isAr ? 'تحويل إلى مشروع' : 'Convert to project')}
+              </Button>
             )}
-          </div>
+          </FormActions>
+        )}
 
-          {/* Sprint 2B — Conversion error */}
-          {convertError && (
-            <div style={{
-              fontSize: 11, color: '#dc2626',
-              background: '#fef2f2', borderRadius: 6,
-              padding: '4px 8px', maxWidth: 220, textAlign: 'end',
-            }}>
-              ⚠️ {convertError}
-            </div>
-          )}
-        </div>
-      </div>
+        {/* Sprint 2B — Conversion error */}
+        {convertError && <Alert tone="bad" className="mt-3" icon={<AlertTriangle className="size-4" />}>{convertError}</Alert>}
+      </Card>
 
       {/* Score breakdown */}
-      <div style={{ marginTop: 12, display: 'flex', gap: 8, borderTop: '1px solid var(--color-border)', paddingTop: 10 }}>
-        <ScoreChip label={isAr ? 'الإلحاح' : 'Urgency'}   value={req.priorityScore.urgency}            max={40} />
-        <ScoreChip label={isAr ? 'التوافق' : 'Alignment'} value={req.priorityScore.strategicAlignment} max={30} />
-        <ScoreChip label={isAr ? 'القيمة' : 'Value'}      value={req.priorityScore.estimatedValue}     max={20} />
-        <ScoreChip label={isAr ? 'الجهد' : 'Effort'}      value={req.priorityScore.effortInverse}      max={10} />
-      </div>
+      <Card>
+        <CardHead title={isAr ? 'تفصيل درجة الأولوية' : 'Priority score breakdown'} subtitle={isAr ? 'الإلحاح والتوافق الاستراتيجي والقيمة والجهد' : 'Urgency, strategic alignment, value and effort'} />
+        <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
+          <ProgressRow label={isAr ? 'الإلحاح' : 'Urgency'}   value={req.priorityScore.urgency}            max={40} count={`${req.priorityScore.urgency}/40`} color={C.bad} />
+          <ProgressRow label={isAr ? 'التوافق الاستراتيجي' : 'Alignment'} value={req.priorityScore.strategicAlignment} max={30} count={`${req.priorityScore.strategicAlignment}/30`} color={C.brand} />
+          <ProgressRow label={isAr ? 'القيمة' : 'Value'}      value={req.priorityScore.estimatedValue}     max={20} count={`${req.priorityScore.estimatedValue}/20`} color={C.info} />
+          <ProgressRow label={isAr ? 'الجهد (عكسي)' : 'Effort'} value={req.priorityScore.effortInverse}      max={10} count={`${req.priorityScore.effortInverse}/10`} color={C.violet} />
+        </div>
+        {/* Sprint 2K: Governance Readiness badge */}
+        <ReadinessBadge readiness={readiness} lang={lang} />
+      </Card>
 
       {/* Sprint 2A — Demand Context (compact, only when set) */}
       {hasDemandContext && (
-        <div style={{
-          marginTop: 10, padding: '8px 12px',
-          background: '#f0f7ff', borderRadius: 7,
-          borderInlineStart: '3px solid #3b82f6', fontSize: 12,
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', color: '#374151' }}>
-            <span style={{ fontWeight: 700, color: '#1d4ed8' }}>
-              📋 {isAr ? 'سياق الطلب' : 'Demand Context'}
-            </span>
+        <Card tone="soft">
+          <CardHead icon={<ClipboardList className="size-4" />} title={isAr ? 'سياق الطلب' : 'Demand context'} />
+          <div className="flex flex-wrap gap-2">
             {req.requestingEntityId && (
-              <span style={{ background: '#dbeafe', color: '#1d4ed8', padding: '2px 8px', borderRadius: 10, fontWeight: 500 }}>
-                🏛 {isAr ? 'الجهة الطالبة:' : 'Requesting:'} {resolveEntityLabel(req.requestingEntityId, entities, isAr)}
-              </span>
+              <Chip tone="info">{isAr ? 'الجهة الطالبة:' : 'Requesting:'} {resolveEntityLabel(req.requestingEntityId, entities, isAr)}</Chip>
             )}
             {req.beneficiaryEntityId && (
-              <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 8px', borderRadius: 10, fontWeight: 500 }}>
-                ✅ {isAr ? 'المستفيد:' : 'Beneficiary:'} {resolveEntityLabel(req.beneficiaryEntityId, entities, isAr)}
-              </span>
+              <Chip tone="ok">{isAr ? 'الجهة المستفيدة:' : 'Beneficiary:'} {resolveEntityLabel(req.beneficiaryEntityId, entities, isAr)}</Chip>
             )}
             {req.strategicObjectiveId && (
-              <span style={{ background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 10, fontWeight: 500 }}>
-                🎯 {isAr ? 'الهدف الاستراتيجي:' : 'Objective:'} {req.strategicObjectiveId}
-              </span>
+              <Chip tone="warn">{isAr ? 'الهدف الاستراتيجي:' : 'Objective:'} {req.strategicObjectiveId}</Chip>
             )}
             {req.requestOwnerId && (
-              <span style={{ color: '#64748b' }}>
-                👤 {isAr ? 'صاحب الطلب:' : 'Owner:'} {req.requestOwnerId}
-              </span>
+              <Chip>{isAr ? 'صاحب الطلب:' : 'Owner:'} {req.requestOwnerId}</Chip>
             )}
           </div>
           {req.businessJustification && (
-            <p style={{ margin: '6px 0 0', color: '#475569', lineHeight: 1.4, fontSize: 12 }}>
-              💡 {req.businessJustification.length > 120
-                ? req.businessJustification.slice(0, 120) + '...'
-                : req.businessJustification}
+            <p className="flex items-start gap-2 text-[12.5px] text-ink-2 mt-3 leading-relaxed">
+              <Lightbulb className="size-3.5 mt-0.5 shrink-0 text-warn" />
+              {req.businessJustification.length > 120 ? req.businessJustification.slice(0, 120) + '…' : req.businessJustification}
             </p>
           )}
           {req.urgencyReason && (
-            <p style={{ margin: '4px 0 0', color: '#64748b', lineHeight: 1.4, fontSize: 12 }}>
-              ⚡ {isAr ? 'سبب الإلحاح:' : 'Urgency reason:'} {req.urgencyReason}
+            <p className="flex items-start gap-2 text-[12.5px] text-ink-3 mt-2 leading-relaxed">
+              <Zap className="size-3.5 mt-0.5 shrink-0 text-bad" />
+              {isAr ? 'سبب الإلحاح:' : 'Urgency reason:'} {req.urgencyReason}
             </p>
           )}
-        </div>
+        </Card>
       )}
-
-      {/* Sprint 2K: Governance Readiness badge */}
-      <ReadinessBadge readiness={readiness} isAr={isAr} />
     </div>
   );
 }
 
 // ─── Create Form ──────────────────────────────────────────────────────────────
 
-function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onClientChange, toggleGoal, liveScore, formError, saving, draft, onSubmit, onCancel }: {
-  isAr: boolean;
+function CreateForm({ lang, form, setForm, entities, clients, clientGoals, onClientChange, toggleGoal, liveScore, formError, saving, draft, onSubmit, onCancel }: {
+  lang: Lang;
   form: CreateRequestInput;
   setForm: (f: CreateRequestInput) => void;
   entities: UniversityEntity[];
@@ -703,228 +700,187 @@ function CreateForm({ isAr, form, setForm, entities, clients, clientGoals, onCli
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
 }) {
+  const isAr = lang === 'ar';
   const [showDemandCtx, setShowDemandCtx] = useState(false);
 
   return (
-    <div style={{ ...card, marginBottom: 24, borderColor: 'var(--color-gold)', borderWidth: 1.5 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--color-navy)' }}>
-          {isAr ? 'طلب مشروع جديد' : 'New Project Request'}
-        </h3>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 12, color: '#64748b' }}>{isAr ? 'درجة الأولوية (مباشر):' : 'Live Priority Score:'}</span>
-          <div style={{
-            width: 44, height: 44, borderRadius: '50%',
-            background: liveScore.total >= 70 ? '#dc2626' : liveScore.total >= 50 ? '#d97706' : '#0f1f3d',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#fff', fontWeight: 800, fontSize: 15,
-          }}>
-            {liveScore.total}
-          </div>
-        </div>
-      </div>
+    <Card className="ring-2 ring-accent/60">
+      <CardHead
+        title={isAr ? 'طلب مشروع جديد' : 'New project request'}
+        subtitle={isAr ? 'تُحسب درجة الأولوية مباشرةً من الإلحاح والأهداف والقيمة والحجم.' : 'The priority score updates live from urgency, goals, value and size.'}
+        action={
+          <span className="flex items-center gap-2">
+            <span className="text-[11.5px] text-ink-3 hidden sm:inline">{isAr ? 'درجة الأولوية' : 'Live priority'}</span>
+            <Ring value={liveScore.total} size={48} stroke={5} color={scoreTone(liveScore.total)}>
+              <span className="num text-[13px] font-semibold">{liveScore.total}</span>
+            </Ring>
+          </span>
+        }
+      />
 
       <DraftNotice draft={draft} />
       <form onSubmit={onSubmit}>
-        {/* ── Core Fields ──────────────────────────────────────────────── */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
-          <FL label={isAr ? 'العميل' : 'Client'} required>
-            <select style={inputStyle} value={form.clientId} onChange={e => onClientChange(e.target.value)}>
-              <option value="">{isAr ? '-- اختر عميلاً --' : '-- Select a client --'}</option>
+        {/* ── Core fields ─────────────────────────────────────────────── */}
+        <FormGrid>
+          <Field label={isAr ? 'العميل' : 'Client'} required>
+            <Select value={form.clientId} onChange={e => onClientChange(e.target.value)}>
+              <option value="">{isAr ? 'اختر العميل' : 'Select a client'}</option>
               {clients.map(c => <option key={c.id} value={c.id}>{typeof c.name === 'string' ? c.name : (isAr ? c.name.ar : c.name.en)}</option>)}
               <AddNewOption isAr={isAr} label={isAr ? 'إضافة عميل جديد…' : 'Add new client…'} />
-            </select>
-          </FL>
-          <FL label={isAr ? 'الراعي' : 'Sponsor'} required>
-            <input style={inputStyle} value={form.sponsorName}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الراعي' : 'Sponsor'} required>
+            <Input value={form.sponsorName}
               onChange={e => setForm({ ...form, sponsorName: e.target.value })}
               placeholder={isAr ? 'اسم الراعي' : 'Sponsor name'} />
-          </FL>
-          <FL label={isAr ? 'عنوان الطلب (عربي)' : 'Request Title (Arabic)'} required style={{ gridColumn: 'span 2' }}>
-            <input style={inputStyle} value={form.title}
+          </Field>
+          <Field label={isAr ? 'عنوان الطلب (بالعربية)' : 'Request title (Arabic)'} required className="sm:col-span-2">
+            <Input value={form.title}
               onChange={e => setForm({ ...form, title: e.target.value })}
               placeholder={isAr ? 'عنوان واضح ومحدد' : 'Clear and specific title'} />
-          </FL>
+          </Field>
 
           {form.clientId && clientGoals.length > 0 && (
-            <FL label={isAr ? 'الأهداف المرتبطة' : 'Linked Goals'} style={{ gridColumn: 'span 2' }}>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Field label={isAr ? 'الأهداف المرتبطة' : 'Linked goals'} className="sm:col-span-2">
+              <div className="flex flex-wrap gap-2">
                 {clientGoals.map(g => {
                   const selected = form.linkedGoalIds.includes(g.id);
                   return (
-                    <button key={g.id} type="button" onClick={() => toggleGoal(g)} style={{
-                      padding: '5px 12px', fontSize: 12, borderRadius: 20, cursor: 'pointer',
-                      border: `1.5px solid ${selected ? 'var(--color-navy)' : 'var(--color-border)'}`,
-                      background: selected ? 'var(--color-navy)' : '#fff',
-                      color: selected ? '#fff' : '#374151', fontWeight: selected ? 600 : 400,
-                    }}>
+                    <button key={g.id} type="button" onClick={() => toggleGoal(g)} aria-pressed={selected}
+                      className={cn('inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border text-[12px] transition-colors',
+                        selected ? 'bg-night border-night text-white dark:bg-accent dark:border-accent dark:text-accent-ink' : 'bg-surface border-line-strong text-ink-2 hover:border-brand hover:text-brand')}>
+                      {selected && <Check className="size-3.5" />}
                       {typeof g.name === 'string' ? g.name : (isAr ? g.name.ar : g.name.en)}
                     </button>
                   );
                 })}
               </div>
-            </FL>
+            </Field>
           )}
 
-          <FL label={isAr ? 'الحاجة التجارية' : 'Business Need'} required style={{ gridColumn: 'span 2' }}>
-            <textarea style={{ ...inputStyle, height: 72, resize: 'vertical' }}
+          <Field label={isAr ? 'الاحتياج التشغيلي' : 'Business need'} required className="sm:col-span-2">
+            <Textarea rows={3}
               value={form.businessNeed} onChange={e => setForm({ ...form, businessNeed: e.target.value })}
               placeholder={isAr ? 'ما المشكلة أو الفرصة؟' : 'What problem or opportunity?'} />
-          </FL>
-          <FL label={isAr ? 'النتيجة المتوقعة' : 'Expected Outcome'} style={{ gridColumn: 'span 2' }}>
-            <textarea style={{ ...inputStyle, height: 60, resize: 'vertical' }}
+          </Field>
+          <Field label={isAr ? 'النتيجة المتوقعة' : 'Expected outcome'} className="sm:col-span-2">
+            <Textarea rows={2}
               value={form.expectedOutcome} onChange={e => setForm({ ...form, expectedOutcome: e.target.value })}
-              placeholder={isAr ? 'ماذا سيتحقق؟' : 'What will be achieved?'} />
-          </FL>
+              placeholder={isAr ? 'ما الذي سيتحقق؟' : 'What will be achieved?'} />
+          </Field>
 
-          <FL label={isAr ? 'مستوى الإلحاح' : 'Urgency'}>
-            <select style={inputStyle} value={form.urgency}
+          <Field label={isAr ? 'مستوى الإلحاح' : 'Urgency'}>
+            <Select value={form.urgency}
               onChange={e => setForm({ ...form, urgency: e.target.value as RequestUrgency })}>
-              {URGENCY.map(u => <option key={u.value} value={u.value}>{isAr ? u.ar : u.en}</option>)}
-            </select>
-          </FL>
-          <FL label={isAr ? 'حجم المشروع المقدر' : 'Estimated Size'}>
-            <select style={inputStyle} value={form.estimatedSize}
+              {URGENCY_KEYS.map(u => <option key={u} value={u}>{PRIORITY[u][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الحجم التقديري للمشروع' : 'Estimated size'}>
+            <Select value={form.estimatedSize}
               onChange={e => setForm({ ...form, estimatedSize: e.target.value as EstimatedSize })}>
               {SIZES.map(s => <option key={s.value} value={s.value}>{isAr ? s.ar : s.en}</option>)}
-            </select>
-          </FL>
-          <FL label={isAr ? 'القيمة المقدرة (ريال سعودي)' : 'Estimated Value (SAR)'} style={{ gridColumn: 'span 2' }}>
-            <input type="number" style={inputStyle} value={form.estimatedValue || ''}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'القيمة التقديرية (ريال سعودي)' : 'Estimated value (SAR)'} className="sm:col-span-2">
+            <Input type="number" value={form.estimatedValue || ''}
               onChange={e => setForm({ ...form, estimatedValue: Number(e.target.value) })}
               placeholder="0" min="0" />
-          </FL>
+          </Field>
+        </FormGrid>
+
+        {/* ── Demand context (Sprint 2A) — collapsible ───────────────── */}
+        <div className="mt-5 rounded-inner border border-line overflow-hidden">
+          <button type="button" onClick={() => setShowDemandCtx(v => !v)} aria-expanded={showDemandCtx}
+            className={cn('flex items-center gap-2.5 w-full px-4 py-3 text-start text-[13px] font-medium transition-colors', showDemandCtx ? 'bg-brand-soft/60' : 'bg-surface-2 hover:bg-surface-3')}>
+            <ClipboardList className="size-4 text-brand" />
+            <span>{isAr ? 'السياق التنظيمي للطلب (اختياري)' : 'Demand context — organization linking (optional)'}</span>
+            <ChevronDown className={cn('size-4 ms-auto text-ink-3 transition-transform duration-300', showDemandCtx && 'rotate-180')} />
+          </button>
+          <AnimatePresence initial={false}>
+            {showDemandCtx && (
+              <motion.div key="ctx" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: EASE }} className="overflow-hidden">
+                <div className="p-4 border-t border-line">
+                  <p className="text-[12px] text-ink-3 mb-4 leading-relaxed">
+                    {isAr
+                      ? 'هذه الحقول اختيارية، وتربط الطلب بالهيكل التنظيمي والأهداف الاستراتيجية. تُنقل تلقائيًا عند تحويل الطلب إلى مشروع.'
+                      : 'Optional. Links the request to the org structure and strategic objectives. Copied automatically when the request is converted to a project.'}
+                  </p>
+                  <FormGrid>
+                    <Field label={isAr ? 'الجهة الطالبة' : 'Requesting entity'}>
+                      <EntityPicker value={form.requestingEntityId ?? ''} onChange={v => setForm({ ...form, requestingEntityId: v })}
+                        entities={entities} isAr={isAr} placeholder={isAr ? 'مثال: ENT-001' : 'e.g. ENT-001'} />
+                    </Field>
+                    <Field label={isAr ? 'الجهة المستفيدة' : 'Beneficiary entity'}>
+                      <EntityPicker value={form.beneficiaryEntityId ?? ''} onChange={v => setForm({ ...form, beneficiaryEntityId: v })}
+                        entities={entities} isAr={isAr} placeholder={isAr ? 'مثال: ENT-002' : 'e.g. ENT-002'} />
+                    </Field>
+                    <Field label={isAr ? 'الوحدة التنظيمية' : 'Organization unit'}>
+                      <EntityPicker value={form.organizationEntityId ?? ''} onChange={v => setForm({ ...form, organizationEntityId: v })}
+                        entities={entities} isAr={isAr} placeholder={isAr ? 'الوحدة المسؤولة' : 'Responsible org unit'} />
+                    </Field>
+                    <Field label={isAr ? 'معرّف صاحب الطلب' : 'Request owner ID'}>
+                      <Input value={form.requestOwnerId ?? ''} onChange={e => setForm({ ...form, requestOwnerId: e.target.value })}
+                        placeholder={isAr ? 'معرّف المستخدم' : 'User ID'} />
+                    </Field>
+                    <Field label={isAr ? 'رمز الهدف الاستراتيجي' : 'Strategic objective ID'} className="sm:col-span-2">
+                      <Input value={form.strategicObjectiveId ?? ''} onChange={e => setForm({ ...form, strategicObjectiveId: e.target.value })}
+                        placeholder={isAr ? 'مثال: OBJ-001' : 'e.g. OBJ-001'} />
+                    </Field>
+                    <Field label={isAr ? 'المبرر التفصيلي' : 'Business justification'} className="sm:col-span-2">
+                      <Textarea rows={3} value={form.businessJustification ?? ''} onChange={e => setForm({ ...form, businessJustification: e.target.value })}
+                        placeholder={isAr ? 'لماذا يُعد هذا الطلب ضروريًا؟' : 'Why is this request necessary?'} />
+                    </Field>
+                    <Field label={isAr ? 'سبب مستوى الإلحاح' : 'Urgency reason'} className="sm:col-span-2">
+                      <Input value={form.urgencyReason ?? ''} onChange={e => setForm({ ...form, urgencyReason: e.target.value })}
+                        placeholder={isAr ? 'ما الدافع وراء مستوى الإلحاح؟' : 'What drives the urgency level?'} />
+                    </Field>
+                  </FormGrid>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* ── Demand Context Section (Sprint 2A) — Collapsible ─────────── */}
-        <div style={{ marginBottom: 14 }}>
-          <button
-            type="button"
-            onClick={() => setShowDemandCtx(v => !v)}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-              padding: '10px 14px', borderRadius: 8, cursor: 'pointer',
-              background: showDemandCtx ? '#f0f7ff' : '#f8fafc',
-              border: `1px solid ${showDemandCtx ? '#93c5fd' : 'var(--color-border)'}`,
-              color: 'var(--color-navy)', fontSize: 13, fontWeight: 600,
-              textAlign: 'start',
-            }}
-          >
-            <span style={{ fontSize: 16 }}>📋</span>
-            <span>{isAr ? 'السياق التنظيمي للطلب (اختياري)' : 'Demand Context — Organization Linking (Optional)'}</span>
-            <span style={{ marginInlineStart: 'auto', fontSize: 11, color: '#64748b', fontWeight: 400 }}>
-              {showDemandCtx ? (isAr ? '▲ إخفاء' : '▲ Hide') : (isAr ? '▼ توسيع' : '▼ Expand')}
-            </span>
-          </button>
-
-          {showDemandCtx && (
-            <div style={{
-              marginTop: 4, padding: '16px 14px',
-              borderRadius: '0 0 8px 8px',
-              background: '#f8fbff', border: '1px solid #93c5fd', borderTop: 'none',
-            }}>
-              <p style={{ margin: '0 0 14px', fontSize: 12, color: '#64748b', lineHeight: 1.5 }}>
-                {isAr
-                  ? 'هذه الحقول اختيارية. تُستخدم لربط الطلب بالهيكل التنظيمي والأهداف الاستراتيجية. ستُنقل تلقائياً عند تحويل الطلب لمشروع.'
-                  : 'Optional. Links the request to org structure and strategic objectives. Auto-copied when converting to a project.'}
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <FL label={isAr ? 'الجهة الطالبة' : 'Requesting Entity'}>
-                  <EntityPicker
-                    value={form.requestingEntityId ?? ''}
-                    onChange={v => setForm({ ...form, requestingEntityId: v })}
-                    entities={entities} isAr={isAr}
-                    placeholder={isAr ? 'مثال: ENT-001' : 'e.g. ENT-001'} />
-                </FL>
-                <FL label={isAr ? 'الجهة المستفيدة' : 'Beneficiary Entity'}>
-                  <EntityPicker
-                    value={form.beneficiaryEntityId ?? ''}
-                    onChange={v => setForm({ ...form, beneficiaryEntityId: v })}
-                    entities={entities} isAr={isAr}
-                    placeholder={isAr ? 'مثال: ENT-002' : 'e.g. ENT-002'} />
-                </FL>
-                <FL label={isAr ? 'الوحدة التنظيمية' : 'Organization Unit'}>
-                  <EntityPicker
-                    value={form.organizationEntityId ?? ''}
-                    onChange={v => setForm({ ...form, organizationEntityId: v })}
-                    entities={entities} isAr={isAr}
-                    placeholder={isAr ? 'الوحدة المسؤولة' : 'Responsible org unit'} />
-                </FL>
-                <FL label={isAr ? 'معرّف صاحب الطلب' : 'Request Owner ID'}>
-                  <input style={inputStyle} value={form.requestOwnerId ?? ''}
-                    onChange={e => setForm({ ...form, requestOwnerId: e.target.value })}
-                    placeholder={isAr ? 'معرّف المستخدم' : 'User ID'} />
-                </FL>
-                <FL label={isAr ? 'رمز الهدف الاستراتيجي' : 'Strategic Objective ID'} style={{ gridColumn: 'span 2' }}>
-                  <input style={inputStyle} value={form.strategicObjectiveId ?? ''}
-                    onChange={e => setForm({ ...form, strategicObjectiveId: e.target.value })}
-                    placeholder={isAr ? 'مثال: OBJ-001' : 'e.g. OBJ-001'} />
-                </FL>
-                <FL label={isAr ? 'المبرر التفصيلي' : 'Business Justification'} style={{ gridColumn: 'span 2' }}>
-                  <textarea style={{ ...inputStyle, height: 68, resize: 'vertical' }}
-                    value={form.businessJustification ?? ''}
-                    onChange={e => setForm({ ...form, businessJustification: e.target.value })}
-                    placeholder={isAr ? 'لماذا هذا الطلب ضروري؟' : 'Why is this request necessary?'} />
-                </FL>
-                <FL label={isAr ? 'سبب مستوى الإلحاح' : 'Urgency Reason'} style={{ gridColumn: 'span 2' }}>
-                  <input style={inputStyle} value={form.urgencyReason ?? ''}
-                    onChange={e => setForm({ ...form, urgencyReason: e.target.value })}
-                    placeholder={isAr ? 'ما السبب وراء مستوى الإلحاح؟' : 'What drives the urgency level?'} />
-                </FL>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ── Submit ───────────────────────────────────────────────────── */}
-        {formError && <p style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{formError}</p>}
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="submit" disabled={saving} style={btnPrimary}>
-            {saving ? '...' : (isAr ? '✓ إنشاء الطلب' : '✓ Create Request')}
-          </button>
+        {/* ── Submit ──────────────────────────────────────────────────── */}
+        {formError && <Alert tone="bad" className="mt-4" icon={<AlertTriangle className="size-4" />}>{formError}</Alert>}
+        <FormActions>
+          <Button type="submit" loading={saving} icon={<Check className="size-4" />}>{isAr ? 'إنشاء الطلب' : 'Create request'}</Button>
           <SaveDraftButton draft={draft} />
-          <button type="button" onClick={onCancel} style={btnSecondary}>{isAr ? 'إلغاء' : 'Cancel'}</button>
-        </div>
+          <Button type="button" variant="ghost" onClick={onCancel}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+        </FormActions>
       </form>
-    </div>
+    </Card>
   );
 }
 
-// ─── Helper Components ────────────────────────────────────────────────────────
+// ─── Helper components ────────────────────────────────────────────────────────
 
 // ---- Sprint 2K: Governance Readiness UI ----
 
-const READINESS_CFG = {
-  ready:            { color: '#059669', bg: '#d1fae5', ar: 'مستعد',         en: 'Ready' },
-  partially_ready:  { color: '#d97706', bg: '#fef3c7', ar: 'مستعد جزئياً', en: 'Partially Ready' },
-  not_ready:        { color: '#dc2626', bg: '#fee2e2', ar: 'غير مستعد',     en: 'Not Ready' },
-} as const;
+const READINESS_CFG: Record<GovernanceReadinessResult['status'], { tone: Tone; ar: string; en: string }> = {
+  ready:           { tone: 'ok',   ar: 'جاهز',        en: 'Ready' },
+  partially_ready: { tone: 'warn', ar: 'جاهز جزئيًا', en: 'Partially ready' },
+  not_ready:       { tone: 'bad',  ar: 'غير جاهز',    en: 'Not ready' },
+};
 
-function ReadinessBadge({ readiness, isAr }: {
-  readiness: GovernanceReadinessResult;
-  isAr: boolean;
-}) {
+function ReadinessBadge({ readiness, lang }: { readiness: GovernanceReadinessResult; lang: Lang }) {
+  const isAr = lang === 'ar';
   const cfg  = READINESS_CFG[readiness.status];
   const fails = readiness.checks.filter(c => c.status === 'fail').length;
   const warns = readiness.checks.filter(c => c.status === 'warning').length;
 
   return (
-    <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      <span style={{
-        fontSize: 10, padding: '2px 9px', borderRadius: 20, fontWeight: 700,
-        background: cfg.bg, color: cfg.color,
-        border: `1px solid ${cfg.color}40`,
-      }}>
-        {isAr ? cfg.ar : cfg.en} {readiness.score}/100
-      </span>
+    <div className="mt-5 pt-4 border-t border-line flex flex-wrap items-center gap-2">
+      <span className="text-[12px] text-ink-3">{isAr ? 'جاهزية الحوكمة' : 'Governance readiness'}</span>
+      <Chip tone={cfg.tone} dot>{isAr ? cfg.ar : cfg.en} · <span className="num">{readiness.score}/100</span></Chip>
       {fails > 0 && (
-        <span style={{ fontSize: 10, color: '#dc2626' }}>
-          {fails} {isAr ? 'بند مطلوب' : `required item${fails !== 1 ? 's' : ''} missing`}
+        <span className="text-[11.5px] text-bad">
+          {isAr ? `${fmtNum(fails, lang)} بند مطلوب غير مستوفى` : `${fails} required item${fails !== 1 ? 's' : ''} missing`}
         </span>
       )}
       {fails === 0 && warns > 0 && (
-        <span style={{ fontSize: 10, color: '#d97706' }}>
-          {warns} {isAr ? 'توصية لتحسين الجاهزية' : `recommendation${warns !== 1 ? 's' : ''} to improve readiness`}
+        <span className="text-[11.5px] text-warn">
+          {isAr ? `${fmtNum(warns, lang)} توصية لتحسين الجاهزية` : `${warns} recommendation${warns !== 1 ? 's' : ''} to improve readiness`}
         </span>
       )}
     </div>
@@ -957,12 +913,8 @@ function EntityPicker({
 }) {
   if (entities.length > 0) {
     return (
-      <select
-        style={inputStyle}
-        value={value}
-        onChange={e => onChange(e.target.value)}
-      >
-        <option value=''>{isAr ? '-- اختر جهة --' : '-- Select entity --'}</option>
+      <Select value={value} onChange={e => onChange(e.target.value)}>
+        <option value=''>{isAr ? 'اختر الجهة' : 'Select entity'}</option>
         {entities
           .filter(e => e.isActive !== false)
           .map(e => {
@@ -970,92 +922,9 @@ function EntityPicker({
             const label = e.code ? `${name} (${e.code})` : name;
             return <option key={e.id} value={e.id}>{label}</option>;
           })}
-      </select>
+      </Select>
     );
   }
   // Fallback: free-text input when no entities loaded
-  return (
-    <input
-      style={inputStyle}
-      value={value}
-      onChange={e => onChange(e.target.value)}
-      placeholder={placeholder}
-    />
-  );
+  return <Input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />;
 }
-
-function ScoreChip({ label, value, max }: { label: string; value: number; max: number }) {
-  const pct = Math.round((value / max) * 100);
-  return (
-    <div style={{ flex: 1, minWidth: 60 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: '#64748b', marginBottom: 3 }}>
-        <span>{label}</span>
-        <span style={{ fontWeight: 600 }}>{value}/{max}</span>
-      </div>
-      <div style={{ height: 4, background: '#e2e8f4', borderRadius: 2, overflow: 'hidden' }}>
-        <div style={{ height: '100%', borderRadius: 2, background: 'var(--color-gold)', width: `${pct}%` }} />
-      </div>
-    </div>
-  );
-}
-
-function FL({ label, children, required, style }: {
-  label?: string; children: React.ReactNode; required?: boolean; style?: React.CSSProperties;
-}) {
-  return (
-    <div style={style}>
-      {label && (
-        <label style={{ display: 'block', fontSize: 11, fontWeight: 600, color: '#374151', marginBottom: 5 }}>
-          {label}{required && <span style={{ color: '#dc2626' }}> *</span>}
-        </label>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function Spinner({ isAr }: { isAr: boolean }) {
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 300 }}>
-      <span style={{ color: '#94a3b8' }}>{isAr ? 'جار التحميل...' : 'Loading...'}</span>
-    </div>
-  );
-}
-
-function ErrBox({ message, isAr, onRetry }: { message: string; isAr: boolean; onRetry: () => void }) {
-  return (
-    <div style={{ textAlign: 'center', padding: 40, color: '#dc2626' }}>
-      {message}<br />
-      <button onClick={onRetry} style={{ marginTop: 12, ...btnSecondary }}>{isAr ? 'إعادة المحاولة' : 'Retry'}</button>
-    </div>
-  );
-}
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const card: React.CSSProperties = {
-  background: 'var(--color-bg-card)',
-  border: '1px solid var(--color-border)',
-  borderRadius: 'var(--radius-lg)',
-  padding: 20,
-  boxShadow: '0 1px 4px rgba(15,31,61,0.06)',
-};
-
-const inputStyle: React.CSSProperties = {
-  width: '100%', padding: '7px 10px', fontSize: 13,
-  border: '1px solid var(--color-border)', borderRadius: 7,
-  background: '#fff', color: 'var(--color-navy)', outline: 'none',
-  boxSizing: 'border-box',
-};
-
-const btnPrimary: React.CSSProperties = {
-  padding: '8px 16px', fontSize: 13, fontWeight: 600,
-  background: 'var(--color-navy)', color: '#fff',
-  border: 'none', borderRadius: 8, cursor: 'pointer',
-};
-
-const btnSecondary: React.CSSProperties = {
-  padding: '8px 16px', fontSize: 13, fontWeight: 500,
-  background: 'transparent', color: 'var(--color-navy)',
-  border: '1px solid var(--color-border)', borderRadius: 8, cursor: 'pointer',
-};

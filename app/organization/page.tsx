@@ -1,11 +1,17 @@
 'use client';
 
+/**
+ * Organization profile — UI v2. Refs 4 (dark sub-nav), 11 (profile card + tiles),
+ * 2 (mini stats). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AppShell } from '@/components/layout/AppShell';
+import { Network, Users2, Handshake, Timer, Upload, Plus, Rocket, CheckCircle2, ArrowUpLeft, ArrowUpRight, Building2 } from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
+import { OrgTabs, ORG_EDIT_ROLES } from '@/components/org/OrgTabs';
 import { useAuth } from '@/lib/auth/AuthContext';
 import {
   listUniversityEntities, listCommittees, listVendors, listSLAs,
@@ -15,6 +21,10 @@ import {
   findExistingEngagementProject,
 } from '@/lib/services/engagementService';
 import type { UniversityEntity, Committee, Vendor, ServiceLevelAgreement } from '@/lib/types';
+import {
+  PageHeader, Card, CardHead, Button, Chip, Stagger, Rise, KpiCard, MiniStat, ProfileCard, EmptyState, Skeleton,
+  IconTile, fmtNum, cn, ROLE, type Lang,
+} from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'ملف المنظمة', en: 'Organization Profile' };
 
@@ -28,8 +38,9 @@ export default function OrganizationPage() {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [existingEngId, setExistingEngId] = useState<string | null | undefined>(undefined); // undefined=loading, null=none
   const [creating, setCreating] = useState(false);
-  const isAr = locale === 'ar';
-  const canEdit = ['org_admin','platform_admin','pmo_director'].includes(profile?.role ?? '');
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+  const canEdit = ORG_EDIT_ROLES.includes(profile?.role ?? '');
 
   const load = useCallback(() => {
     if (!profile?.orgId) return;
@@ -62,126 +73,138 @@ export default function OrganizationPage() {
     }
   }
 
+  const sections = [
+    { href: '/organization/structure',  Icon: Network,   ar: 'الهيكل التنظيمي',  en: 'Org structure',  bodyAr: 'الجهات والإدارات وتسلسلها',          bodyEn: 'Units, departments and their hierarchy' },
+    { href: '/organization/committees', Icon: Users2,    ar: 'اللجان',            en: 'Committees',     bodyAr: 'لجان الحوكمة ودورية اجتماعاتها',     bodyEn: 'Governance committees and their meeting rhythm' },
+    { href: '/organization/vendors',    Icon: Handshake, ar: 'الموردون',          en: 'Vendors',        bodyAr: 'الموردون والشركاء والعقود النشطة',  bodyEn: 'Vendors, partners and active contracts' },
+    { href: '/organization/sla',        Icon: Timer,     ar: 'سياسات SLA',        en: 'SLA policies',   bodyAr: 'أوقات الاستجابة والحل والإتاحة',     bodyEn: 'Response, resolution and uptime targets' },
+    { href: '/organization/import',     Icon: Upload,    ar: 'استيراد البيانات',  en: 'Import data',    bodyAr: 'رفع البيانات من ملفات Excel وCSV',    bodyEn: 'Bring data in from Excel and CSV files' },
+  ];
+
   return (
     <AppShell pageTitle={PAGE_TITLE}>
-      <div dir={isAr ? 'rtl' : 'ltr'} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <PageHeader
+        title={isAr ? 'ملف المنظمة' : 'Organization profile'}
+        subtitle={isAr ? 'إدارة الهيكل التنظيمي واللجان والموردين واتفاقيات مستوى الخدمة.' : 'Manage the organizational structure, committees, vendors and SLA policies.'}
+        actions={canEdit ? <>
+          <Button variant="secondary" href="/organization/import" icon={<Upload className="size-4" />}>{isAr ? 'استيراد' : 'Import'}</Button>
+          <Button href="/organization/structure" icon={<Plus className="size-4" />}>{isAr ? 'إضافة جهة' : 'Add unit'}</Button>
+        </> : undefined}
+      />
+      <OrgTabs lang={lang} />
 
-        {/* Hero */}
-        <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--color-border)', borderRadius: 14, padding: '22px 26px', borderTop: '3px solid var(--color-gold)' }}>
-          <h1 style={{ margin: '0 0 6px', fontSize: 18, fontWeight: 800, color: 'var(--navy-mid)', fontFamily: 'var(--font-display-ar)' }}>
-            {isAr ? 'بيانات المنظمة — مساحة PMO التقنية' : 'Organization Master Data — ICT PMO Workspace'}
-          </h1>
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--color-text-muted)' }}>
-            {isAr ? 'إدارة الهيكل التنظيمي، اللجان، الموردين، واتفاقيات مستوى الخدمة' : 'Manage organizational structure, committees, vendors, and SLA policies'}
-          </p>
-        </div>
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-4">
+        {/* Profile card (ref 11) */}
+        <ProfileCard
+          className="xl:col-span-7"
+          avatar={<IconTile tone="dark" size={56}><Building2 className="size-6" /></IconTile>}
+          tags={<><Chip tone="brand" size="xs">{isAr ? 'مساحة PMO التقنية' : 'ICT PMO workspace'}</Chip>{profile?.role && <Chip tone="neutral" size="xs">{ROLE[profile.role]?.[lang] ?? profile.role}</Chip>}</>}
+          idLabel={profile?.orgId}
+          name={isAr ? 'بيانات المنظمة' : 'Organization master data'}
+          sub={isAr ? 'المرجع الموحد للجهات واللجان والموردين وسياسات مستوى الخدمة في مساحة العمل.' : 'The single reference for units, committees, vendors and SLA policies in this workspace.'}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
+            {state.status === 'loading'
+              ? [0, 1, 2, 3].map(i => <Skeleton key={i} className="h-[74px] rounded-inner" />)
+              : <>
+                  <MiniStat className="bg-surface/70" label={isAr ? 'الكيانات' : 'Units'} value={fmtNum(state.entities.length, lang)} tone="brand" />
+                  <MiniStat className="bg-surface/70" label={isAr ? 'اللجان' : 'Committees'} value={fmtNum(state.committees.length, lang)} tone="violet" />
+                  <MiniStat className="bg-surface/70" label={isAr ? 'الموردون' : 'Vendors'} value={fmtNum(state.vendors.length, lang)} tone="info" />
+                  <MiniStat className="bg-surface/70" label="SLA" value={fmtNum(state.slas.length, lang)} tone="warn" />
+                </>}
+          </div>
+        </ProfileCard>
 
-        {/* Client Engagement Project — action card */}
-        {canEdit && (
-          <div style={{ background: 'linear-gradient(135deg, var(--navy-mid), var(--navy-light))', border: '1px solid var(--gold-border)', borderRadius: 14, padding: '20px 24px' }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: 240 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--gold)', letterSpacing: '.08em', marginBottom: 6 }}>
-                  {isAr ? 'مشروع التنفيذ' : 'ENGAGEMENT PROJECT'}
-                </div>
-                <div style={{ fontSize: 15, fontWeight: 800, color: '#fff', marginBottom: 4, lineHeight: 1.4 }}>
-                  {isAr ? 'إنشاء مشروع تنفيذ الجهة' : 'Create Client Engagement Project'}
-                </div>
-                <div style={{ fontSize: 12, color: 'rgba(255,255,255,.55)', lineHeight: 1.6 }}>
-                  {isAr
-                    ? 'ينشئ مشروعاً مستقلاً يمثل عملية تطبيق وتخصيص المنصة للجهة — منفصل تماماً عن مشاريع الجهة التشغيلية.'
-                    : 'Creates a standalone project representing platform implementation/customization — fully separate from the client\'s operational portfolio projects.'}
-                </div>
+        {/* Engagement project (dark tile, ref 11 "next appointment") */}
+        {canEdit ? (
+          <Rise className="xl:col-span-5">
+            <Card tone="night" className="h-full flex flex-col">
+              <div className="flex items-center gap-2 text-[11.5px] text-white/60 mb-3">
+                <Rocket className="size-4 text-accent" />{isAr ? 'مشروع التنفيذ' : 'Engagement project'}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
+              <h3 className="text-[20px] font-semibold leading-snug">{isAr ? 'إنشاء مشروع تنفيذ الجهة' : 'Create the client engagement project'}</h3>
+              <p className="text-[12.5px] text-white/65 mt-2 leading-relaxed">
+                {isAr
+                  ? 'ينشئ مشروعًا مستقلًا يمثل عملية تطبيق المنصة وتخصيصها للجهة، منفصلًا تمامًا عن مشاريع الجهة التشغيلية.'
+                  : "Creates a standalone project for implementing and customizing the platform, fully separate from the client's operational portfolio."}
+              </p>
+              <div className="mt-auto pt-5 flex flex-wrap items-center gap-3">
                 {existingEngId ? (
                   <>
-                    <div style={{ fontSize: 11, color: 'rgba(255,255,255,.5)', textAlign: 'center' }}>
-                      {isAr ? '✅ مشروع التنفيذ موجود' : '✅ Engagement project exists'}
-                    </div>
-                    <Link href={`/projects/${existingEngId}`} style={{ padding: '9px 20px', background: 'var(--gold)', color: 'var(--navy)', borderRadius: 9, fontSize: 13, fontWeight: 700, textDecoration: 'none', textAlign: 'center', display: 'block' }}>
-                      {isAr ? '→ عرض المشروع' : '→ View Project'}
-                    </Link>
+                    <span className="inline-flex items-center gap-1.5 text-[12px] text-white/70"><CheckCircle2 className="size-4 text-accent" />{isAr ? 'مشروع التنفيذ موجود' : 'Engagement project exists'}</span>
+                    <Button variant="accent" href={`/projects/${existingEngId}`}>{isAr ? 'عرض المشروع' : 'View project'}</Button>
                   </>
                 ) : existingEngId === null ? (
-                  <button
-                    onClick={handleCreateEngagement}
-                    disabled={creating}
-                    style={{ padding: '10px 22px', background: creating ? '#94a3b8' : 'linear-gradient(135deg, var(--gold), var(--gold-light))', color: 'var(--navy)', border: 'none', borderRadius: 9, fontSize: 13, fontWeight: 800, cursor: creating ? 'not-allowed' : 'pointer', boxShadow: creating ? 'none' : '0 4px 16px rgba(201,152,58,.4)', whiteSpace: 'nowrap' }}
-                  >
-                    {creating ? (isAr ? '⏳ جارٍ الإنشاء...' : '⏳ Creating...') : (isAr ? '+ إنشاء مشروع التنفيذ' : '+ Create Engagement Project')}
-                  </button>
+                  <Button variant="accent" onClick={handleCreateEngagement} loading={creating} disabled={creating} icon={<Plus className="size-4" />}>
+                    {creating ? (isAr ? 'جارٍ الإنشاء…' : 'Creating…') : (isAr ? 'إنشاء مشروع التنفيذ' : 'Create engagement project')}
+                  </Button>
                 ) : (
-                  <div className="skeleton" style={{ width: 160, height: 38, borderRadius: 9 }} />
+                  <Skeleton className="h-10 w-44 rounded-full opacity-30" />
                 )}
               </div>
-            </div>
-          </div>
-        )}
+            </Card>
+          </Rise>
+        ) : null}
+      </Stagger>
 
-        {/* Loading stats */}
-        {state.status === 'loading' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12 }}>
-            {[1,2,3,4].map(i => <div key={i} className="skeleton" style={{ height: 90, borderRadius: 12 }} />)}
-          </div>
-        )}
+      {state.status === 'loading' && (
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-36 rounded-card" />)}</div>
+      )}
 
-        {state.status === 'done' && (() => {
-          const { entities, committees, vendors, slas } = state;
-          const hasAny = entities.length + committees.length + vendors.length + slas.length > 0;
-          const stats = [
-            { label: isAr ? 'الكيانات' : 'Entities',  value: entities.length,  href: '/organization/structure',  icon: '🏢' },
-            { label: isAr ? 'اللجان'  : 'Committees', value: committees.length, href: '/organization/committees', icon: '🏛️' },
-            { label: isAr ? 'الموردون': 'Vendors',    value: vendors.length,    href: '/organization/vendors',    icon: '🤝' },
-            { label: 'SLA',                            value: slas.length,       href: '/organization/sla',        icon: '📋' },
-          ];
-          return (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
-                {stats.map(s => (
-                  <Link key={s.href} href={s.href} style={{ textDecoration: 'none' }}>
-                    <div className="card" style={{ padding: '16px 18px', cursor: 'pointer', borderTop: '2px solid var(--gold-border)' }}>
-                      <div style={{ fontSize: 22, marginBottom: 6 }}>{s.icon}</div>
-                      <div style={{ fontSize: 26, fontWeight: 800, color: s.value === 0 ? 'var(--color-text-muted)' : 'var(--navy-mid)', fontFamily: 'var(--font-display-ar)' }}>{s.value}</div>
-                      <div style={{ fontSize: 11, color: 'var(--color-text-muted)', marginTop: 3 }}>{s.label}</div>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-              {!hasAny && (
-                <div style={{ background: 'var(--color-bg-card)', border: '1px dashed var(--color-border)', borderRadius: 14, padding: '40px 24px', textAlign: 'center' }}>
-                  <div style={{ fontSize: 36, marginBottom: 12 }}>🏛️</div>
-                  <p style={{ margin: '0 0 6px', fontWeight: 600, color: 'var(--navy-mid)' }}>{isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}</p>
-                  <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--color-text-muted)', maxWidth: 440, marginInline: 'auto', lineHeight: 1.7 }}>
-                    {isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}
-                  </p>
-                  <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                    <Link href="/organization/structure" style={{ padding: '8px 18px', background: 'var(--gold)', color: 'var(--navy)', borderRadius: 8, fontSize: 13, fontWeight: 700, textDecoration: 'none' }}>{isAr ? '+ إضافة جهة' : '+ Add Entity'}</Link>
-                    <Link href="/organization/import" style={{ padding: '8px 18px', background: 'transparent', color: 'var(--navy-mid)', border: '1px solid var(--color-border)', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>{isAr ? '📥 استيراد البيانات' : '📥 Import Data'}</Link>
-                  </div>
-                </div>
-              )}
-              <div className="card" style={{ padding: '18px 22px' }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>{isAr ? '🗂️ تصفح الأقسام' : '🗂️ Browse Sections'}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
-                  {[
-                    { href: '/organization/structure',  icon: '🏗️', ar: 'الهيكل التنظيمي',  en: 'Org Structure' },
-                    { href: '/organization/committees', icon: '🏛️', ar: 'اللجان',            en: 'Committees' },
-                    { href: '/organization/vendors',    icon: '🤝', ar: 'الموردون',          en: 'Vendors' },
-                    { href: '/organization/sla',        icon: '📋', ar: 'سياسات SLA',        en: 'SLA Policies' },
-                    { href: '/organization/import',     icon: '📥', ar: 'استيراد البيانات',  en: 'Import Data' },
-                  ].map(nav => (
-                    <Link key={nav.href} href={nav.href} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', borderRadius: 10, border: '1px solid var(--color-border)', background: 'var(--color-bg)', color: 'var(--navy-mid)', textDecoration: 'none', fontSize: 13, fontWeight: 600 }}>
-                      <span style={{ fontSize: 18 }}>{nav.icon}</span>
-                      <span>{isAr ? nav.ar : nav.en}</span>
-                    </Link>
+      {state.status === 'done' && (() => {
+        const { entities, committees, vendors, slas } = state;
+        const hasAny = entities.length + committees.length + vendors.length + slas.length > 0;
+        return (
+          <>
+            <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+              <KpiCard tone="feature" href="/organization/structure" label={isAr ? 'الكيانات' : 'Units'} value={entities.length} icon={<Network className="size-4" />}
+                hint={isAr ? `${fmtNum(entities.filter(e => e.isActive).length, lang)} نشطة` : `${entities.filter(e => e.isActive).length} active`} />
+              <KpiCard href="/organization/committees" label={isAr ? 'اللجان' : 'Committees'} value={committees.length} icon={<Users2 className="size-4" />}
+                hint={isAr ? `${fmtNum(committees.filter(c => c.isActive).length, lang)} نشطة` : `${committees.filter(c => c.isActive).length} active`} />
+              <KpiCard href="/organization/vendors" label={isAr ? 'الموردون' : 'Vendors'} value={vendors.length} icon={<Handshake className="size-4" />}
+                hint={isAr ? `${fmtNum(vendors.reduce((s, v) => s + (v.activeContractsCount || 0), 0), lang)} عقد نشط` : `${vendors.reduce((s, v) => s + (v.activeContractsCount || 0), 0)} active contracts`} />
+              <KpiCard href="/organization/sla" label="SLA" value={slas.length} icon={<Timer className="size-4" />}
+                hint={isAr ? `${fmtNum(slas.filter(s => s.status === 'active').length, lang)} سارية` : `${slas.filter(s => s.status === 'active').length} active`} />
+            </Stagger>
+
+            {!hasAny && (
+              <Rise className="mb-4">
+                <Card>
+                  <EmptyState lang={lang} icon={<Building2 className="size-6" />}
+                    title={isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}
+                    body={isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}
+                    action={<div className="flex flex-wrap justify-center gap-2">
+                      <Button href="/organization/structure" icon={<Plus className="size-4" />}>{isAr ? 'إضافة جهة' : 'Add unit'}</Button>
+                      <Button variant="secondary" href="/organization/import" icon={<Upload className="size-4" />}>{isAr ? 'استيراد البيانات' : 'Import data'}</Button>
+                    </div>} />
+                </Card>
+              </Rise>
+            )}
+
+            <Rise>
+              <Card>
+                <CardHead title={isAr ? 'تصفح الأقسام' : 'Browse sections'} subtitle={isAr ? 'انتقل إلى أي قسم من بيانات المنظمة' : 'Jump to any part of the organization data'} />
+                <Stagger className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3">
+                  {sections.map(s => (
+                    <Rise key={s.href}>
+                      <Card tone="soft" href={s.href} className="h-full">
+                        <div className="flex items-start justify-between gap-2">
+                          <IconTile size={36}><s.Icon className="size-4" /></IconTile>
+                          <span className={cn('text-ink-3 transition-transform duration-300 group-hover:-translate-y-0.5')}>
+                            <ArrowUpLeft className="size-4 rtl:block ltr:hidden" /><ArrowUpRight className="size-4 rtl:hidden ltr:block" />
+                          </span>
+                        </div>
+                        <div className="font-semibold text-[13.5px] mt-4">{isAr ? s.ar : s.en}</div>
+                        <div className="text-[11.5px] text-ink-3 mt-1 leading-snug">{isAr ? s.bodyAr : s.bodyEn}</div>
+                      </Card>
+                    </Rise>
                   ))}
-                </div>
-              </div>
-            </>
-          );
-        })()}
-      </div>
+                </Stagger>
+              </Card>
+            </Rise>
+          </>
+        );
+      })()}
     </AppShell>
   );
 }
