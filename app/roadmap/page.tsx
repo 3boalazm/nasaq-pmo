@@ -1,19 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
-import { AppShell } from '@/components/layout/AppShell';
-import { useLang, type Lang } from '@/lib/hooks/useLang';
-import RoadmapTimelineHeader from '@/components/roadmap/RoadmapTimelineHeader';
-import RoadmapItemRow, { type RoadmapItem } from '@/components/roadmap/RoadmapItemRow';
-import RoadmapStatusBadge, { STATUS_META, STATUS_BAR_COLOR } from '@/components/roadmap/RoadmapStatusBadge';
+/**
+ * Roadmap — UI v2. Ref 6: lime accent KPI, week strip with the selected day
+ * expanded, phase legend with shares, and a side panel for the selected
+ * project, on top of a quarter-by-quarter gantt. See docs/ui-v2/references.md.
+ */
+
+import React, { useMemo, useState } from 'react';
+import { GanttChart, LayoutList, FolderKanban, Activity, CircleCheckBig, AlertOctagon, CalendarRange } from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
+import { useAuth } from '@/lib/auth/AuthContext';
+import {
+  PageHeader, Card, CardHead, Chip, StatusChip, PillTabs, Stagger, Rise, KpiCard, WeekStrip, Legend, StackedBar,
+  DataTable, Modal, Ring, PillDots, StatStrip, EmptyState,
+  PROJECT_STATUS, C, tx, cn, motion, EASE,
+  type Column, type Lang, type Tone,
+} from '@/components/nq';
 
 /* ─── Page title ─────────────────────────────────────────────────── */
-const PAGE_TITLE = { ar: 'الخارطة الزمنية', en: 'Project Roadmap' };
+const PAGE_TITLE = { ar: 'الخارطة الزمنية', en: 'Project roadmap' };
 
 /* ─── Quarters ───────────────────────────────────────────────────── */
 const QUARTERS = [
-  'Q1 2025','Q2 2025','Q3 2025','Q4 2025',
-  'Q1 2026','Q2 2026','Q3 2026','Q4 2026',
+  'Q1 2025', 'Q2 2025', 'Q3 2025', 'Q4 2025',
+  'Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026',
 ];
 
 /* Approximate current quarter index */
@@ -24,392 +34,327 @@ const CURRENT_QTR_IDX = QUARTERS.findIndex(
   q => q === `Q${currentQ} ${currentYear}`
 );
 
-/* ─── Demo data ──────────────────────────────────────────────────── */
+/* ─── Roadmap items (built-in sample set, unchanged) ─────────────── */
+interface RoadmapItem {
+  id:         string;
+  name:       { ar: string; en: string };
+  start:      number;   /* quarter index (0-based) */
+  end:        number;
+  status:     string;
+  completion: number;   /* 0–100 */
+}
+
 const PROJECTS: RoadmapItem[] = [
-  { id:'P01', name:'منصة الخدمات الرقمية الموحدة', start:0, end:5, status:'active',    color:'#3b82f6', completion:72  },
-  { id:'P02', name:'نظام إدارة الهوية الرقمية',    start:1, end:4, status:'active',    color:'#8b5cf6', completion:45  },
-  { id:'P03', name:'بوابة الحوكمة الإلكترونية',    start:0, end:2, status:'completed', color:'#10b981', completion:100 },
-  { id:'P04', name:'تحليل البيانات الحكومية',       start:2, end:6, status:'delayed',   color:'#ef4444', completion:30  },
-  { id:'P05', name:'نظام إدارة الموارد البشرية',   start:1, end:3, status:'on_hold',   color:'#f59e0b', completion:60  },
-  { id:'P06', name:'تكامل الأنظمة المالية',        start:3, end:7, status:'planned',   color:'#9ca3af', completion:20  },
+  { id: 'P01', name: { ar: 'منصة الخدمات الرقمية الموحدة', en: 'Unified digital services platform' }, start: 0, end: 5, status: 'active',    completion: 72  },
+  { id: 'P02', name: { ar: 'نظام إدارة الهوية الرقمية',    en: 'Digital identity management system' }, start: 1, end: 4, status: 'active',    completion: 45  },
+  { id: 'P03', name: { ar: 'بوابة الحوكمة الإلكترونية',    en: 'E-governance portal' },                start: 0, end: 2, status: 'completed', completion: 100 },
+  { id: 'P04', name: { ar: 'تحليل البيانات الحكومية',       en: 'Government data analytics' },          start: 2, end: 6, status: 'delayed',   completion: 30  },
+  { id: 'P05', name: { ar: 'نظام إدارة الموارد البشرية',   en: 'HR management system' },               start: 1, end: 3, status: 'on_hold',   completion: 60  },
+  { id: 'P06', name: { ar: 'تكامل الأنظمة المالية',        en: 'Financial systems integration' },      start: 3, end: 7, status: 'planned',   completion: 20  },
 ];
 
-/* ─── Bilingual copy ─────────────────────────────────────────────── */
-const copy = {
-  ar: {
-    viewGantt:    '📊 جانت',
-    viewList:     '📋 قائمة',
-    colProject:   'المشروع',
-    thId:         'المعرف',
-    thProject:    'المشروع',
-    thStart:      'البداية',
-    thEnd:        'النهاية',
-    thDuration:   'المدة (أرباع)',
-    thStatus:     'الحالة',
-    thCompletion: 'الإنجاز',
-    totalProj:    (n: number) => `${n} مشاريع`,
-    activeProj:   (n: number) => `${n} نشط`,
-    completedProj:(n: number) => `${n} مكتمل`,
-    delayedProj:  (n: number) => `${n} متأخر`,
-    emptyState:   'لا توجد مشاريع لعرضها',
-    legend:       'الدلالات',
-    timeline:     '2025 — 2026',
-  },
-  en: {
-    viewGantt:    '📊 Gantt',
-    viewList:     '📋 List',
-    colProject:   'Project',
-    thId:         'ID',
-    thProject:    'Project',
-    thStart:      'Start',
-    thEnd:        'End',
-    thDuration:   'Duration (Qtrs)',
-    thStatus:     'Status',
-    thCompletion: 'Completion',
-    totalProj:    (n: number) => `${n} projects`,
-    activeProj:   (n: number) => `${n} active`,
-    completedProj:(n: number) => `${n} completed`,
-    delayedProj:  (n: number) => `${n} delayed`,
-    emptyState:   'No projects to display',
-    legend:       'Legend',
-    timeline:     '2025 — 2026',
-  },
-} as const;
+const LEGEND_STATUSES = ['active', 'completed', 'delayed', 'on_hold', 'planned'] as const;
 
+/* Status tone → Tailwind classes (full literals so Tailwind keeps them) */
+const BAR: Record<Tone, { track: string; fill: string; text: string; dot: string }> = {
+  ok:      { track: 'bg-ok/12 border-ok/30',         fill: 'bg-ok/70',      text: 'text-ok',     dot: 'bg-ok' },
+  info:    { track: 'bg-info/12 border-info/30',     fill: 'bg-info/70',    text: 'text-info',   dot: 'bg-info' },
+  warn:    { track: 'bg-warn/14 border-warn/35',     fill: 'bg-warn/70',    text: 'text-warn',   dot: 'bg-warn' },
+  bad:     { track: 'bg-bad/12 border-bad/30',       fill: 'bg-bad/70',     text: 'text-bad',    dot: 'bg-bad' },
+  brand:   { track: 'bg-brand-soft border-brand/30', fill: 'bg-brand/80',   text: 'text-brand',  dot: 'bg-brand' },
+  violet:  { track: 'bg-violet/12 border-violet/30', fill: 'bg-violet/70',  text: 'text-violet', dot: 'bg-violet' },
+  neutral: { track: 'bg-surface-3 border-line-strong', fill: 'bg-ink-3/60', text: 'text-ink-2', dot: 'bg-ink-3' },
+  accent:  { track: 'bg-accent/40 border-accent',    fill: 'bg-accent',     text: 'text-accent-ink', dot: 'bg-accent' },
+  dark:    { track: 'bg-night/15 border-night/30',   fill: 'bg-night/80',   text: 'text-ink',    dot: 'bg-night' },
+};
+const TONE_COLOR: Record<Tone, string> = {
+  ok: C.ok, info: C.info, warn: C.warn, bad: C.bad, brand: C.brand, violet: C.violet, neutral: C.ink3, accent: C.accent, dark: C.night,
+};
+const toneOf = (status: string): Tone => PROJECT_STATUS[status]?.tone ?? 'neutral';
 
-/* ─── Stat card ──────────────────────────────────────────────────── */
-function StatChip({ label, value, color }: { label: string; value: string | number; color: string }) {
-  return (
-    <div style={{
-      display:     'flex',
-      alignItems:  'center',
-      gap:         8,
-      padding:     '6px 14px',
-      borderRadius: 99,
-      background:  `${color}12`,
-      border:      `1px solid ${color}30`,
-    }}>
-      <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, flexShrink: 0 }} />
-      <span style={{ fontSize: 12, fontWeight: 700, color }}>
-        {value}
-      </span>
-      <span style={{ fontSize: 12, color: 'var(--color-text-muted, #9ca3af)', fontWeight: 500 }}>
-        {label}
-      </span>
-    </div>
-  );
+const NAME_COL_W = 260;
+
+/* Cumulative completion reached by the end of quarter `qi` (same rule as before) */
+function cellFrac(item: RoadmapItem, qi: number) {
+  if (qi < item.start || qi > item.end) return 0;
+  const rangeLen = item.end - item.start + 1;
+  return Math.max(0, Math.min(1, (item.completion / 100) * ((qi - item.start + 1) / rangeLen)));
+}
+
+function quarterLabel(q: string, lang: Lang) {
+  if (lang === 'en') return q;
+  const [k, y] = q.split(' ');
+  return `${{ Q1: 'الربع الأول', Q2: 'الربع الثاني', Q3: 'الربع الثالث', Q4: 'الربع الرابع' }[k] ?? k} ${Number(y).toLocaleString('ar-EG-u-nu-latn', { useGrouping: false })}`;
 }
 
 /* ─── Page ───────────────────────────────────────────────────────── */
-const NAME_COL_W = 260;
 
 export default function RoadmapPage() {
+  const { locale } = useAuth();
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
   const [view, setView] = useState<'gantt' | 'list'>('gantt');
-  const lang = useLang();
-
-  const dir = lang === 'ar' ? 'rtl' : 'ltr';
-  const t   = copy[lang];
+  const [openId, setOpenId] = useState<string | null>(null);
 
   /* Stats */
   const activeCount    = PROJECTS.filter(p => p.status === 'active').length;
   const completedCount = PROJECTS.filter(p => p.status === 'completed').length;
   const delayedCount   = PROJECTS.filter(p => p.status === 'delayed').length;
 
-  return (
-    <AppShell pageTitle={PAGE_TITLE}>
-      <div style={{ display:'flex', flexDirection:'column', gap:20 }} dir={dir}>
+  /* Week strip: the current week, today selected */
+  const week = useMemo(() => {
+    const t = new Date(); t.setHours(0, 0, 0, 0);
+    const start = new Date(t); start.setDate(t.getDate() - t.getDay());
+    return Array.from({ length: 7 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
+  }, []);
+  const [day, setDay] = useState(() => new Date().getDay());
+  const runningIn = (d: Date) => {
+    const qi = QUARTERS.indexOf(`Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`);
+    return { qi, items: qi < 0 ? [] : PROJECTS.filter(p => qi >= p.start && qi <= p.end) };
+  };
 
-        {/* ── Top bar ── */}
-        <div style={{
-          display:        'flex',
-          alignItems:     'center',
-          justifyContent: 'space-between',
-          flexWrap:       'wrap',
-          gap:            12,
-        }}>
+  const open = PROJECTS.find(p => p.id === openId) ?? null;
 
-          {/* Stats chips */}
-          <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
-            <StatChip label={t.totalProj(PROJECTS.length).replace(/\d+\s*/, '')} value={PROJECTS.length}   color="#6366f1" />
-            <StatChip label={t.activeProj(activeCount).replace(/\d+\s*/, '')}    value={activeCount}       color="#3b82f6" />
-            <StatChip label={t.completedProj(completedCount).replace(/\d+\s*/, '')} value={completedCount} color="#10b981" />
-            {delayedCount > 0 && (
-              <StatChip label={t.delayedProj(delayedCount).replace(/\d+\s*/, '')} value={delayedCount}    color="#ef4444" />
-            )}
-            <span style={{
-              fontSize:   12,
-              fontWeight: 600,
-              color:      'var(--color-text-muted, #9ca3af)',
-              alignSelf:  'center',
-              padding:    '0 4px',
-            }}>
-              · {t.timeline}
-            </span>
+  const columns: Column<RoadmapItem>[] = [
+    { key: 'id', header: isAr ? 'المعرّف' : 'ID', sort: p => p.id, width: '80px', cell: p => <span className="num text-[12px] text-ink-3 bg-surface-2 rounded-md px-1.5 py-0.5">{p.id}</span> },
+    { key: 'name', header: isAr ? 'المشروع' : 'Project', sort: p => tx(p.name, lang), cell: p => <span className="font-medium truncate block max-w-[300px]">{tx(p.name, lang)}</span> },
+    { key: 'start', header: isAr ? 'البداية' : 'Start', sort: p => p.start, hideBelow: 'md', cell: p => <span className="num text-ink-2 whitespace-nowrap">{quarterLabel(QUARTERS[p.start], lang)}</span> },
+    { key: 'end', header: isAr ? 'النهاية' : 'End', sort: p => p.end, hideBelow: 'md', cell: p => <span className="num text-ink-2 whitespace-nowrap">{quarterLabel(QUARTERS[p.end], lang)}</span> },
+    { key: 'dur', header: isAr ? 'المدة (أرباع)' : 'Duration (qtrs)', sort: p => p.end - p.start + 1, hideBelow: 'lg', className: 'text-center',
+      cell: p => <span className="num inline-grid place-items-center min-w-8 h-7 px-2 rounded-lg bg-surface-2 font-medium">{p.end - p.start + 1}</span> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: p => p.status, cell: p => <StatusChip map={PROJECT_STATUS} value={p.status} lang={lang} size="xs" /> },
+    { key: 'pct', header: isAr ? 'الإنجاز' : 'Completion', sort: p => p.completion,
+      cell: p => (
+        <div className="flex items-center gap-2 min-w-[130px]">
+          <div className="h-1.5 flex-1 rounded-full bg-surface-3 overflow-hidden">
+            <motion.div initial={{ width: 0 }} animate={{ width: `${p.completion}%` }} transition={{ duration: 0.8, ease: EASE }} className={cn('h-full rounded-full', BAR[toneOf(p.status)].dot)} />
           </div>
-
-          {/* View toggle */}
-          <div style={{
-            display:      'flex',
-            gap:          4,
-            background:   'var(--color-background-secondary, #f8fafc)',
-            border:       '1px solid var(--color-border, #e5e7eb)',
-            borderRadius: 10,
-            padding:      4,
-          }}>
-            {(['gantt', 'list'] as const).map(v => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                style={{
-                  padding:      '6px 16px',
-                  borderRadius: 7,
-                  border:       'none',
-                  cursor:       'pointer',
-                  fontSize:     13,
-                  fontWeight:   600,
-                  transition:   'all 0.15s',
-                  background:   view === v ? '#fff' : 'transparent',
-                  color:        view === v ? '#1d4ed8' : 'var(--color-text-muted, #6b7280)',
-                  boxShadow:    view === v ? '0 1px 4px rgba(0,0,0,0.10)' : 'none',
-                }}
-              >
-                {v === 'gantt' ? t.viewGantt : t.viewList}
-              </button>
-            ))}
-          </div>
+          <span className={cn('num text-[12px] font-medium w-9 text-end', BAR[toneOf(p.status)].text)}>{p.completion}%</span>
         </div>
+      ) },
+  ];
 
-        {/* ── Gantt view ── */}
-        {view === 'gantt' && (
-          <div style={{
-            background:   '#fff',
-            border:       '1px solid var(--color-border, #e5e7eb)',
-            borderRadius: 16,
-            boxShadow:    '0 1px 8px rgba(0,0,0,0.06)',
-            overflow:     'hidden',
-          }}>
+  return (
+    <AppShell pageTitle={PAGE_TITLE} wide>
+      <PageHeader
+        title={PAGE_TITLE[lang]}
+        subtitle={isAr
+          ? `جدول المشاريع على مستوى الأرباع · ${quarterLabel(QUARTERS[0], lang)} إلى ${quarterLabel(QUARTERS[QUARTERS.length - 1], lang)}`
+          : `Projects on a quarterly timeline · ${QUARTERS[0]} to ${QUARTERS[QUARTERS.length - 1]}`}
+        actions={
+          <PillTabs<'gantt' | 'list'> value={view} onChange={setView} items={[
+            { key: 'gantt', label: isAr ? 'مخطط جانت' : 'Gantt', icon: <GanttChart className="size-4" /> },
+            { key: 'list', label: isAr ? 'قائمة' : 'List', icon: <LayoutList className="size-4" /> },
+          ]} />
+        }
+      />
 
-            {/* Card header */}
-            <div style={{
-              display:        'flex',
-              alignItems:     'center',
-              justifyContent: 'space-between',
-              padding:        '16px 20px 12px',
-              borderBottom:   '1px solid var(--color-border, #f0f0f0)',
-            }}>
-              <span style={{ fontSize:14, fontWeight:700, color:'var(--color-text-primary, #111)' }}>
-                {PAGE_TITLE[lang]}
-              </span>
-              <span style={{ fontSize:12, color:'var(--color-text-muted)', fontWeight:500 }}>
-                {QUARTERS[0]} → {QUARTERS[QUARTERS.length - 1]}
-              </span>
-            </div>
+      {/* KPIs (ref 6 — lime accent first) */}
+      <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+        <KpiCard tone="accent" label={isAr ? 'إجمالي المشاريع' : 'All projects'} value={PROJECTS.length} icon={<FolderKanban className="size-4" />}
+          hint={isAr ? '٢٠٢٥ — ٢٠٢٦' : '2025 — 2026'} />
+        <KpiCard label={isAr ? 'نشطة' : 'Active'} value={activeCount} icon={<Activity className="size-4" />} />
+        <KpiCard label={isAr ? 'مكتملة' : 'Completed'} value={completedCount} icon={<CircleCheckBig className="size-4" />} />
+        <KpiCard tone={delayedCount > 0 ? 'night' : 'default'} label={isAr ? 'متأخرة' : 'Delayed'} value={delayedCount} icon={<AlertOctagon className="size-4" />} />
+      </Stagger>
 
-            {/* Scrollable timeline */}
-            <div style={{ overflowX:'auto', padding:'12px 16px 20px' }}>
-              <div style={{ minWidth: NAME_COL_W + QUARTERS.length * 88 }}>
-
-                <RoadmapTimelineHeader
-                  quarters={QUARTERS}
-                  lang={lang}
-                  colLabel={t.colProject}
-                  nameColW={NAME_COL_W}
-                  currentQIdx={CURRENT_QTR_IDX}
-                />
-
-                {/* Rows */}
-                <div style={{ marginTop:4 }}>
-                  {PROJECTS.length === 0 ? (
-                    <div style={{
-                      textAlign: 'center', padding: '60px 20px',
-                      color: 'var(--color-text-muted)', fontSize: 14,
-                    }}>
-                      {t.emptyState}
-                    </div>
-                  ) : PROJECTS.map((p, i) => (
-                    <RoadmapItemRow
-                      key={p.id}
-                      item={p}
-                      quarters={QUARTERS}
-                      lang={lang}
-                      nameColW={NAME_COL_W}
-                      rowIndex={i}
-                    />
-                  ))}
-                </div>
-
-                {/* Legend */}
-                <div style={{
-                  display:       'flex',
-                  flexWrap:      'wrap',
-                  gap:           8,
-                  marginTop:     20,
-                  paddingTop:    16,
-                  borderTop:     '1px solid var(--color-border, #f0f0f0)',
-                  alignItems:    'center',
-                }}>
-                  <span style={{ fontSize:11, fontWeight:600, color:'var(--color-text-muted)', marginInlineEnd:4 }}>
-                    {t.legend}
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4 mb-5">
+        {/* Week strip (ref 6) */}
+        <Rise className="xl:col-span-7 min-w-0">
+          <Card className="h-full">
+            <CardHead icon={<CalendarRange className="size-4" />} title={isAr ? 'هذا الأسبوع' : 'This week'}
+              subtitle={isAr ? 'المشاريع الجارية في ربع اليوم المحدد' : 'Projects running in the selected day’s quarter'} />
+            <WeekStrip days={week} selected={day} onSelect={setDay} lang={lang}
+              renderSelected={d => {
+                const r = runningIn(d);
+                return (
+                  <span className="leading-tight">
+                    <span className="block font-semibold">{r.qi >= 0 ? quarterLabel(QUARTERS[r.qi], lang) : (isAr ? 'خارج الخارطة' : 'Off the roadmap')}</span>
+                    <span className="block opacity-75">{isAr ? `${r.items.length.toLocaleString('ar-EG-u-nu-latn')} مشاريع جارية` : `${r.items.length} running`}</span>
                   </span>
-                  {Object.entries(STATUS_META).map(([k, v]) => (
-                    <div key={k} style={{ display:'flex', alignItems:'center', gap:5, fontSize:11 }}>
-                      <span style={{
-                        width:8, height:8, borderRadius:3,
-                        background: STATUS_BAR_COLOR[k] + '50',
-                        border: `1.5px solid ${STATUS_BAR_COLOR[k]}80`,
-                        flexShrink: 0,
-                      }} />
-                      <span style={{ color:'var(--color-text-secondary, #4b5563)', fontWeight:500 }}>
-                        {lang === 'ar' ? v.ar : v.en}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                );
+              }} />
+            <div className="flex flex-wrap gap-1.5 mt-4">
+              {runningIn(week[day] ?? new Date()).items.map(p => (
+                <button key={p.id} type="button" onClick={() => setOpenId(p.id)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-surface-2 border border-line text-[12px] text-ink-2 hover:border-brand hover:text-brand transition-colors">
+                  <span className={cn('size-1.5 rounded-full', BAR[toneOf(p.status)].dot)} />{tx(p.name, lang)}
+                </button>
+              ))}
+              {runningIn(week[day] ?? new Date()).items.length === 0 && <span className="text-[12px] text-ink-3">{isAr ? 'لا مشاريع جارية في هذا الربع' : 'No projects running in this quarter'}</span>}
+            </div>
+          </Card>
+        </Rise>
 
+        {/* Phase legend with shares (ref 6) */}
+        <Rise className="xl:col-span-5 min-w-0">
+          <Card className="h-full">
+            <CardHead title={isAr ? 'توزيع المشاريع حسب الحالة' : 'Projects by status'} subtitle={isAr ? 'حصة كل حالة من المحفظة' : 'Each status’s share of the portfolio'} />
+            <StackedBar segments={LEGEND_STATUSES.map(s => ({ value: PROJECTS.filter(p => p.status === s).length, color: TONE_COLOR[toneOf(s)], label: PROJECT_STATUS[s][lang] }))} />
+            <Legend className="mt-4" items={LEGEND_STATUSES.map(s => ({
+              label: PROJECT_STATUS[s][lang], color: TONE_COLOR[toneOf(s)],
+              value: `${Math.round((PROJECTS.filter(p => p.status === s).length / Math.max(1, PROJECTS.length)) * 100)}%`,
+            }))} />
+          </Card>
+        </Rise>
+      </Stagger>
+
+      {/* ── Gantt view ── */}
+      {view === 'gantt' && (
+        <Rise>
+          <Card>
+            <CardHead title={PAGE_TITLE[lang]} subtitle={`${quarterLabel(QUARTERS[0], lang)} ${isAr ? '←' : '→'} ${quarterLabel(QUARTERS[QUARTERS.length - 1], lang)}`}
+              action={CURRENT_QTR_IDX >= 0 ? <Chip tone="accent" size="xs">{isAr ? 'الربع الحالي:' : 'Current quarter:'} {quarterLabel(QUARTERS[CURRENT_QTR_IDX], lang)}</Chip> : undefined} />
+            {PROJECTS.length === 0 ? (
+              <EmptyState lang={lang} icon={<GanttChart className="size-6" />} title={isAr ? 'لا توجد مشاريع لعرضها' : 'No projects to display'} />
+            ) : (
+              <div className="overflow-x-auto -mx-1 px-1 pb-1">
+                <div style={{ minWidth: NAME_COL_W + QUARTERS.length * 88 }}>
+                  {/* Header */}
+                  <div className="grid sticky top-0 z-[2] bg-surface pb-2 mb-2 border-b border-line" style={{ gridTemplateColumns: `${NAME_COL_W}px repeat(${QUARTERS.length}, minmax(0,1fr))` }}>
+                    <div className="px-3 py-1.5 text-[11.5px] text-ink-3">{isAr ? 'المشروع' : 'Project'}</div>
+                    {QUARTERS.map((q, i) => {
+                      const [k, y] = q.split(' ');
+                      const cur = i === CURRENT_QTR_IDX;
+                      return (
+                        <div key={q} className={cn('mx-0.5 rounded-xl text-center py-1.5', cur ? 'bg-accent text-accent-ink' : 'text-ink-2')}>
+                          <div className={cn('text-[12px] num', cur ? 'font-semibold' : 'font-medium')}>{k}</div>
+                          <div className={cn('text-[10px] num', cur ? 'text-accent-ink/70' : 'text-ink-3')}>{y}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Rows */}
+                  <div className="space-y-1">
+                    {PROJECTS.map((p, ri) => {
+                      const tone = toneOf(p.status);
+                      return (
+                        <motion.button key={p.id} type="button" onClick={() => setOpenId(p.id)}
+                          initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE, delay: ri * 0.04 }}
+                          className="grid w-full text-start rounded-2xl hover:bg-surface-2 transition-colors"
+                          style={{ gridTemplateColumns: `${NAME_COL_W}px repeat(${QUARTERS.length}, minmax(0,1fr))` }}>
+                          {/* Name column */}
+                          <div className="flex items-center gap-2.5 px-3 py-2.5 min-w-0 border-e border-line" style={{ gridRow: 1, gridColumn: 1 }}>
+                            <span className={cn('size-2 rounded-full shrink-0 ring-4 ring-surface-2', BAR[tone].dot)} />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[13px] font-medium truncate">{tx(p.name, lang)}</div>
+                              <div className="flex items-center gap-1.5 mt-1">
+                                <span className="num text-[10.5px] text-ink-3">{p.id}</span>
+                                <StatusChip map={PROJECT_STATUS} value={p.status} lang={lang} size="xs" dot={false} />
+                              </div>
+                            </div>
+                            <span className={cn('num text-[12px] font-semibold shrink-0', BAR[tone].text)}>{p.completion}%</span>
+                          </div>
+
+                          {/* Current-quarter column tint */}
+                          {CURRENT_QTR_IDX >= 0 && (
+                            <span aria-hidden className="mx-0.5 rounded-xl bg-accent/15" style={{ gridRow: 1, gridColumn: CURRENT_QTR_IDX + 2 }} />
+                          )}
+
+                          {/* Bar spanning start → end */}
+                          <span className="relative z-[1] self-center py-1.5 px-0.5" style={{ gridRow: 1, gridColumn: `${p.start + 2} / ${p.end + 3}` }}
+                            title={`${QUARTERS[p.start]} → ${QUARTERS[p.end]} · ${p.completion}%`}>
+                            <span className={cn('relative block h-8 rounded-full border overflow-hidden', BAR[tone].track)}>
+                              <motion.span className={cn('absolute inset-y-0 start-0 rounded-full', BAR[tone].fill)}
+                                initial={{ width: 0 }} animate={{ width: `${p.completion}%` }} transition={{ duration: 0.9, ease: EASE, delay: 0.15 + ri * 0.05 }} />
+                              <span className={cn('relative z-[1] flex h-full items-center px-3 text-[11px] font-semibold num', p.completion >= 50 ? 'text-white' : BAR[tone].text)}>
+                                {p.completion}%
+                              </span>
+                            </span>
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Legend */}
+                  <div className="flex flex-wrap items-center gap-3 mt-5 pt-4 border-t border-line">
+                    <span className="text-[11.5px] font-medium text-ink-3">{isAr ? 'الدلالات' : 'Legend'}</span>
+                    <Legend items={LEGEND_STATUSES.map(s => ({ label: PROJECT_STATUS[s][lang], color: TONE_COLOR[toneOf(s)] }))} />
+                  </div>
+                </div>
+              </div>
+            )}
+          </Card>
+        </Rise>
+      )}
+
+      {/* ── List view ── */}
+      {view === 'list' && (
+        <Rise>
+          <Card>
+            <DataTable lang={lang} rows={PROJECTS} columns={columns} rowKey={p => p.id} onRowClick={p => setOpenId(p.id)}
+              empty={<EmptyState lang={lang} compact title={isAr ? 'لا توجد مشاريع لعرضها' : 'No projects to display'} />} />
+          </Card>
+        </Rise>
+      )}
+
+      {/* ── Side panel for the selected project (ref 6) ── */}
+      <Modal side open={!!open} onOpenChange={v => { if (!v) setOpenId(null); }}
+        title={open ? tx(open.name, lang) : ''}
+        subtitle={open ? `${open.id} · ${quarterLabel(QUARTERS[open.start], lang)} — ${quarterLabel(QUARTERS[open.end], lang)}` : undefined}>
+        {open && (() => {
+          const tone = toneOf(open.status);
+          const dur = open.end - open.start + 1;
+          const elapsed = CURRENT_QTR_IDX < 0 ? 0 : Math.max(0, Math.min(dur, CURRENT_QTR_IDX - open.start + 1));
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusChip map={PROJECT_STATUS} value={open.status} lang={lang} />
+                {open.start <= CURRENT_QTR_IDX && CURRENT_QTR_IDX <= open.end && <Chip tone="accent" size="xs">{isAr ? 'جارٍ هذا الربع' : 'Running this quarter'}</Chip>}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-inner bg-surface-2 p-4 flex items-center gap-4">
+                  <Ring value={open.completion} size={64} stroke={7} color={TONE_COLOR[tone]} />
+                  <div>
+                    <div className="text-[11.5px] text-ink-3">{isAr ? 'الإنجاز' : 'Completion'}</div>
+                    <div className="num text-[40px] leading-none font-light mt-1">{open.completion}<span className="text-xl text-ink-3">%</span></div>
+                  </div>
+                </div>
+                <div className="rounded-inner bg-night text-white p-4">
+                  <div className="text-[11.5px] text-white/60">{isAr ? 'المدة' : 'Duration'}</div>
+                  <div className="num text-[40px] leading-none font-light mt-1">{dur}</div>
+                  <div className="text-[11.5px] text-white/60 mt-1">{isAr ? 'أرباع' : 'quarters'}</div>
+                </div>
+              </div>
+
+              <StatStrip items={[
+                { label: isAr ? 'البداية' : 'Start', value: quarterLabel(QUARTERS[open.start], lang) },
+                { label: isAr ? 'النهاية' : 'End', value: quarterLabel(QUARTERS[open.end], lang) },
+              ]} />
+
+              <div>
+                <div className="flex items-center justify-between text-[12px] mb-2">
+                  <span className="text-ink-2 font-medium">{isAr ? 'الأرباع المنقضية' : 'Quarters elapsed'}</span>
+                  <span className="num text-ink-3">{elapsed}/{dur}</span>
+                </div>
+                <PillDots total={dur} done={elapsed} />
+              </div>
+
+              <div>
+                <div className="text-[12px] text-ink-2 font-medium mb-2">{isAr ? 'التقدم التراكمي بنهاية كل ربع' : 'Cumulative progress by quarter end'}</div>
+                <ul className="space-y-2">
+                  {QUARTERS.slice(open.start, open.end + 1).map((q, i) => {
+                    const qi = open.start + i;
+                    const frac = cellFrac(open, qi);
+                    return (
+                      <li key={q} className={cn('flex items-center gap-3 rounded-2xl px-3 py-2', qi === CURRENT_QTR_IDX ? 'bg-accent/40' : 'bg-surface-2')}>
+                        <span className="w-28 shrink-0 text-[12px] num">{quarterLabel(q, lang)}</span>
+                        <div className="h-2 flex-1 rounded-full bg-surface-3 overflow-hidden">
+                          <motion.div initial={{ width: 0 }} animate={{ width: `${frac * 100}%` }} transition={{ duration: 0.7, ease: EASE, delay: i * 0.05 }} className={cn('h-full rounded-full', BAR[tone].dot)} />
+                        </div>
+                        <span className="num text-[12px] w-10 text-end">{Math.round(frac * 100)}%</span>
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* ── List view ── */}
-        {view === 'list' && (
-          <div style={{
-            background:   '#fff',
-            border:       '1px solid var(--color-border, #e5e7eb)',
-            borderRadius: 16,
-            boxShadow:    '0 1px 8px rgba(0,0,0,0.06)',
-            overflow:     'hidden',
-          }}>
-            <table style={{ width:'100%', borderCollapse:'collapse' }}>
-              <thead>
-                <tr style={{ borderBottom:'2px solid var(--color-border, #f0f0f0)' }}>
-                  {[t.thId, t.thProject, t.thStart, t.thEnd, t.thDuration, t.thStatus, t.thCompletion].map((h, i) => (
-                    <th key={i} style={{
-                      padding:    '13px 16px',
-                      fontSize:   11,
-                      fontWeight: 700,
-                      color:      'var(--color-text-muted, #6b7280)',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.06em',
-                      textAlign:  i === 4 ? 'center' : lang === 'ar' ? 'right' : 'left',
-                      background: 'var(--color-background-secondary, #f9fafb)',
-                      whiteSpace: 'nowrap',
-                    }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {PROJECTS.map((p, i) => {
-                  const barCol = STATUS_BAR_COLOR[p.status] ?? '#9ca3af';
-                  const isLast = i === PROJECTS.length - 1;
-                  return (
-                    <tr key={p.id} style={{
-                      borderBottom: isLast ? 'none' : '1px solid var(--color-border, #f0f0f0)',
-                      transition:   'background 0.12s',
-                    }}
-                      onMouseEnter={e => (e.currentTarget.style.background = 'rgba(59,130,246,0.03)')}
-                      onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}
-                    >
-                      {/* ID */}
-                      <td style={{ padding:'12px 16px', whiteSpace:'nowrap' }}>
-                        <span style={{
-                          fontFamily: 'monospace',
-                          fontSize:   12,
-                          fontWeight: 700,
-                          color:      'var(--color-text-muted, #9ca3af)',
-                          background: 'var(--color-background-secondary, #f5f5f5)',
-                          padding:    '2px 7px',
-                          borderRadius: 5,
-                        }}>
-                          {p.id}
-                        </span>
-                      </td>
-
-                      {/* Name */}
-                      <td style={{ padding:'12px 16px', maxWidth: 280 }}>
-                        <div style={{
-                          fontSize:     13,
-                          fontWeight:   600,
-                          color:        'var(--color-text-primary, #111)',
-                          overflow:     'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace:   'nowrap',
-                          textAlign:    lang === 'ar' ? 'right' : 'left',
-                        }}>
-                          {p.name}
-                        </div>
-                      </td>
-
-                      {/* Start */}
-                      <td style={{ padding:'12px 16px', fontSize:13, color:'var(--color-text-secondary)', whiteSpace:'nowrap', textAlign: lang === 'ar' ? 'right' : 'left' }}>
-                        {QUARTERS[p.start]}
-                      </td>
-
-                      {/* End */}
-                      <td style={{ padding:'12px 16px', fontSize:13, color:'var(--color-text-secondary)', whiteSpace:'nowrap', textAlign: lang === 'ar' ? 'right' : 'left' }}>
-                        {QUARTERS[p.end]}
-                      </td>
-
-                      {/* Duration */}
-                      <td style={{ padding:'12px 16px', textAlign:'center' }}>
-                        <span style={{
-                          fontSize:   13,
-                          fontWeight: 700,
-                          color:      'var(--color-text-primary)',
-                          background: 'var(--color-background-secondary, #f5f5f5)',
-                          padding:    '3px 10px',
-                          borderRadius: 6,
-                          display:    'inline-block',
-                        }}>
-                          {p.end - p.start + 1}
-                        </span>
-                      </td>
-
-                      {/* Status */}
-                      <td style={{ padding:'12px 16px', whiteSpace:'nowrap', textAlign: lang === 'ar' ? 'right' : 'left' }}>
-                        <RoadmapStatusBadge status={p.status} lang={lang} />
-                      </td>
-
-                      {/* Completion */}
-                      <td style={{ padding:'12px 16px', minWidth:130 }}>
-                        <div style={{ display:'flex', alignItems:'center', gap:10, flexDirection: lang === 'ar' ? 'row-reverse' : 'row' }}>
-                          <div style={{
-                            flex:         1,
-                            height:       6,
-                            background:   `${barCol}25`,
-                            borderRadius: 99,
-                            overflow:     'hidden',
-                          }}>
-                            <div style={{
-                              width:        `${p.completion}%`,
-                              height:       '100%',
-                              borderRadius: 99,
-                              background:   `linear-gradient(90deg, ${barCol}, ${barCol}cc)`,
-                              transition:   'width 0.4s ease',
-                            }} />
-                          </div>
-                          <span style={{
-                            fontSize:   12,
-                            fontWeight: 800,
-                            color:      barCol,
-                            minWidth:   32,
-                            textAlign:  'right',
-                          }}>
-                            {p.completion}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-      </div>
+          );
+        })()}
+      </Modal>
     </AppShell>
   );
 }

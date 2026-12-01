@@ -1,31 +1,68 @@
 'use client';
+
+/**
+ * Committees — UI v2. Refs 18 (week-calendar pills for meeting rhythm),
+ * 3 (committee list with frequency), 4 (dark sub-nav). See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
+
 import React, { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
-import { AppShell } from '@/components/layout/AppShell';
+import { Plus, Users2, UserRound, CalendarClock, CircleCheck } from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
+import { OrgTabs, ORG_EDIT_ROLES } from '@/components/org/OrgTabs';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import { listCommittees, createCommittee, type CreateCommitteeInput } from '@/lib/services/organizationService';
 import type { Committee, CommitteeType } from '@/lib/types';
+import {
+  PageHeader, Card, CardHead, Button, Chip, Stagger, Rise, KpiCard, EmptyState, Skeleton, Modal, Alert,
+  Field, FormGrid, Input, Select, StatusChip, cn, motion, EASE,
+  type Lang, type StatusMeta,
+} from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'اللجان', en: 'Committees' };
 type State = { status: 'loading' } | { status: 'done'; committees: Committee[] };
-const TYPE_META: Record<CommitteeType, { ar: string; en: string; color: string; bg: string }> = {
-  steering:    { ar: 'توجيهية',     en: 'Steering',    color: '#7c3aed', bg: '#ede9fe' },
-  executive:   { ar: 'تنفيذية',     en: 'Executive',   color: '#c9983a', bg: '#fef3c7' },
-  governance:  { ar: 'حوكمة',       en: 'Governance',  color: '#0f1f3d', bg: '#e0e7ff' },
-  technical:   { ar: 'فنية',        en: 'Technical',   color: '#2563eb', bg: '#dbeafe' },
-  evaluation:  { ar: 'تقييم',       en: 'Evaluation',  color: '#059669', bg: '#d1fae5' },
-  pmo_review:  { ar: 'مراجعة PMO',  en: 'PMO Review',  color: '#dc2626', bg: '#fee2e2' },
-  procurement: { ar: 'مشتريات',     en: 'Procurement', color: '#6b7280', bg: '#f3f4f6' },
+type Freq = Committee['meetingFrequency'];
+
+const TYPE_META: Record<CommitteeType, StatusMeta> = {
+  steering:    { ar: 'توجيهية',    en: 'Steering',    tone: 'violet' },
+  executive:   { ar: 'تنفيذية',    en: 'Executive',   tone: 'warn' },
+  governance:  { ar: 'حوكمة',      en: 'Governance',  tone: 'brand' },
+  technical:   { ar: 'فنية',       en: 'Technical',   tone: 'info' },
+  evaluation:  { ar: 'تقييم',      en: 'Evaluation',  tone: 'ok' },
+  pmo_review:  { ar: 'مراجعة PMO', en: 'PMO review',  tone: 'bad' },
+  procurement: { ar: 'مشتريات',    en: 'Procurement', tone: 'neutral' },
 };
-const FREQ_META: Record<Committee['meetingFrequency'], { ar: string; en: string }> = {
-  weekly: { ar: 'أسبوعي', en: 'Weekly' }, bi_weekly: { ar: 'نصف شهري', en: 'Bi-weekly' },
-  monthly: { ar: 'شهري', en: 'Monthly' }, quarterly: { ar: 'ربع سنوي', en: 'Quarterly' },
-  as_needed: { ar: 'عند الحاجة', en: 'As needed' },
+const FREQ_META: Record<Freq, { ar: string; en: string; short: { ar: string; en: string } }> = {
+  weekly:    { ar: 'أسبوعي',     en: 'Weekly',    short: { ar: 'أسبوع', en: '1w' } },
+  bi_weekly: { ar: 'نصف شهري',   en: 'Bi-weekly', short: { ar: 'أسبوعان', en: '2w' } },
+  monthly:   { ar: 'شهري',       en: 'Monthly',   short: { ar: 'شهر', en: '1m' } },
+  quarterly: { ar: 'ربع سنوي',   en: 'Quarterly', short: { ar: 'ربع', en: '3m' } },
+  as_needed: { ar: 'عند الحاجة', en: 'As needed', short: { ar: 'حسب الحاجة', en: 'ad hoc' } },
+};
+const FREQS = Object.keys(FREQ_META) as Freq[];
+const ACTIVE_META: Record<string, StatusMeta> = {
+  yes: { ar: 'نشطة', en: 'Active', tone: 'ok' },
+  no:  { ar: 'غير نشطة', en: 'Inactive', tone: 'neutral' },
 };
 const BLANK: CreateCommitteeInput = { nameAr: '', nameEn: '', type: 'governance', meetingFrequency: 'monthly', chairName: '' };
+
+/** Frequency as a strip of pills, the committee's own rhythm highlighted (ref 18) */
+function FreqPills({ value, lang }: { value: Freq; lang: Lang }) {
+  return (
+    <div className="flex items-center gap-1 overflow-x-auto">
+      {FREQS.map(f => (
+        <span key={f} title={FREQ_META[f][lang]}
+          className={cn('h-6 px-2.5 rounded-full text-[10.5px] whitespace-nowrap inline-flex items-center transition-colors',
+            f === value ? 'bg-accent text-accent-ink font-semibold' : 'bg-surface-2 text-ink-3')}>
+          {FREQ_META[f].short[lang]}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export default function CommitteesPage() {
   const { profile, locale, user } = useAuth();
@@ -39,8 +76,9 @@ export default function CommitteesPage() {
     formKey: 'org:committee:new', value: form, onRestore: setForm,
     open: showForm, onFound: () => setShowForm(true),
   });
-  const isAr = locale === 'ar';
-  const canEdit = ['org_admin','platform_admin','pmo_director'].includes(profile?.role ?? '');
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+  const canEdit = ORG_EDIT_ROLES.includes(profile?.role ?? '');
 
   const load = useCallback(() => {
     if (!profile?.orgId) return;
@@ -61,85 +99,144 @@ export default function CommitteesPage() {
     } catch (e) { setFormError(String(e)); } finally { setSaving(false); }
   }
 
-  const inp: React.CSSProperties = { width: '100%', padding: '8px 11px', fontSize: 13, border: '1px solid var(--color-border)', borderRadius: 7, background: 'var(--color-bg-card)', boxSizing: 'border-box', fontFamily: 'inherit' };
-  const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 };
+  const committees = state.status === 'done' ? state.committees : [];
+  const name = (c: Committee) => (isAr ? c.name.ar : c.name.en);
 
   return (
     <AppShell pageTitle={PAGE_TITLE}>
-      <div dir={isAr ? 'rtl' : 'ltr'} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', gap: 6 }}>
-          <Link href="/organization" style={{ color: 'inherit', textDecoration: 'none' }}>{isAr ? 'ملف المنظمة' : 'Organization'}</Link>
-          <span>›</span>
-          <span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>{isAr ? 'اللجان' : 'Committees'}</span>
+      <PageHeader
+        title={isAr ? 'اللجان' : 'Committees'}
+        subtitle={state.status === 'done'
+          ? (isAr ? `${state.committees.length} لجنة، بأنواعها ودورية اجتماعاتها.` : `${state.committees.length} committees, their types and meeting rhythm.`)
+          : (isAr ? 'لجان الحوكمة ودورية اجتماعاتها.' : 'Governance committees and their meeting rhythm.')}
+        actions={canEdit ? <Button onClick={() => setShowForm(s => !s)} icon={<Plus className="size-4" />}>{isAr ? 'إضافة لجنة' : 'Add committee'}</Button> : undefined}
+      />
+      <OrgTabs lang={lang} />
+
+      {state.status === 'loading' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-36 rounded-card" />)}</div>
+          <Skeleton className="h-[280px] rounded-card" />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>{state.status === 'done' ? (isAr ? `${state.committees.length} لجنة` : `${state.committees.length} committees`) : ''}</span>
-          {canEdit && (
-            <button onClick={() => setShowForm(s => !s)} style={{ padding: '7px 18px', background: 'var(--gold)', color: 'var(--navy)', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-              {isAr ? '+ إضافة لجنة' : '+ Add Committee'}
-            </button>
-          )}
-        </div>
-        {showForm && (
-          <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--gold-border)', borderRadius: 12, padding: 18 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>{isAr ? '➕ لجنة جديدة' : '➕ New Committee'}</div>
-            <DraftNotice draft={draft} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-              <div><label style={lbl}>{isAr ? 'الاسم (عربي) *' : 'Name (AR) *'}</label><input dir="rtl" value={form.nameAr} onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'الاسم (إنجليزي)' : 'Name (EN)'}</label><input dir="ltr" value={form.nameEn ?? ''} onChange={e => setForm(f => ({ ...f, nameEn: e.target.value }))} style={inp} /></div>
-              <div>
-                <label style={lbl}>{isAr ? 'النوع' : 'Type'}</label>
-                <select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value as CommitteeType }))} style={inp}>
-                  {(Object.keys(TYPE_META) as CommitteeType[]).map(t => <option key={t} value={t}>{isAr ? TYPE_META[t].ar : TYPE_META[t].en}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={lbl}>{isAr ? 'دورية الاجتماعات' : 'Frequency'}</label>
-                <select value={form.meetingFrequency} onChange={e => setForm(f => ({ ...f, meetingFrequency: e.target.value as Committee['meetingFrequency'] }))} style={inp}>
-                  {(Object.keys(FREQ_META) as Committee['meetingFrequency'][]).map(k => <option key={k} value={k}>{isAr ? FREQ_META[k].ar : FREQ_META[k].en}</option>)}
-                </select>
-              </div>
-              <div><label style={lbl}>{isAr ? 'رئيس اللجنة' : 'Chair Name'}</label><input value={form.chairName ?? ''} onChange={e => setForm(f => ({ ...f, chairName: e.target.value }))} style={inp} /></div>
-            </div>
-            {formError && <div style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>⚠️ {formError}</div>}
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
-              <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
-              <button onClick={() => { setShowForm(false); setFormError(''); }} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid var(--color-border)', borderRadius: 7, cursor: 'pointer' }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
-              <button onClick={handleAdd} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : 'var(--navy-mid)', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>{saving ? '⏳' : (isAr ? '✅ حفظ' : '✅ Save')}</button>
-            </div>
-          </div>
-        )}
-        {state.status === 'loading' && <div className="skeleton" style={{ height: 280, borderRadius: 14 }} />}
-        {state.status === 'done' && state.committees.length === 0 && (
-          <div style={{ background: 'var(--color-bg-card)', border: '1px dashed var(--color-border)', borderRadius: 14, padding: '48px 24px', textAlign: 'center' }}>
-            <div style={{ fontSize: 36, marginBottom: 12 }}>🏛️</div>
-            <p style={{ margin: '0 0 6px', fontWeight: 600, color: 'var(--navy-mid)' }}>{isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}</p>
-            <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--color-text-muted)' }}>{isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}</p>
-            {canEdit && <button onClick={() => setShowForm(true)} style={{ padding: '8px 20px', background: 'var(--gold)', color: 'var(--navy)', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{isAr ? '+ إضافة لجنة' : '+ Add Committee'}</button>}
-          </div>
-        )}
-        {state.status === 'done' && state.committees.length > 0 && (
-          <div className="card" style={{ overflow: 'hidden' }}>
-            <table className="data-table">
-              <thead><tr><th>{isAr ? 'المرجع' : 'Ref'}</th><th>{isAr ? 'اسم اللجنة' : 'Name'}</th><th>{isAr ? 'النوع' : 'Type'}</th><th>{isAr ? 'دورية الاجتماعات' : 'Frequency'}</th><th>{isAr ? 'الحالة' : 'Status'}</th></tr></thead>
-              <tbody>
-                {state.committees.map(c => {
-                  const tm = TYPE_META[c.type]; const fm = FREQ_META[c.meetingFrequency];
+      )}
+
+      {state.status === 'done' && state.committees.length === 0 && (
+        <Rise>
+          <Card>
+            <EmptyState lang={lang} icon={<Users2 className="size-6" />}
+              title={isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}
+              body={isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}
+              action={canEdit ? <Button onClick={() => setShowForm(true)} icon={<Plus className="size-4" />}>{isAr ? 'إضافة لجنة' : 'Add committee'}</Button> : undefined} />
+          </Card>
+        </Rise>
+      )}
+
+      {state.status === 'done' && state.committees.length > 0 && (
+        <>
+          <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+            <KpiCard tone="night" label={isAr ? 'كل اللجان' : 'All committees'} value={committees.length} icon={<Users2 className="size-4" />} />
+            <KpiCard label={isAr ? 'نشطة' : 'Active'} value={committees.filter(c => c.isActive).length} icon={<CircleCheck className="size-4" />} />
+            <KpiCard label={isAr ? 'اجتماعات أسبوعية' : 'Meet weekly'} value={committees.filter(c => c.meetingFrequency === 'weekly' || c.meetingFrequency === 'bi_weekly').length} icon={<CalendarClock className="size-4" />} />
+            <KpiCard label={isAr ? 'اجتماعات شهرية' : 'Meet monthly'} value={committees.filter(c => c.meetingFrequency === 'monthly').length} icon={<CalendarClock className="size-4" />} />
+          </Stagger>
+
+          {/* Meeting rhythm: one column per frequency with committee pills (ref 18) */}
+          <Rise className="mb-4">
+            <Card>
+              <CardHead title={isAr ? 'إيقاع الاجتماعات' : 'Meeting rhythm'} subtitle={isAr ? 'اللجان موزعة حسب دورية اجتماعاتها' : 'Committees grouped by how often they meet'} />
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                {FREQS.map((f, fi) => {
+                  const list = committees.filter(c => c.meetingFrequency === f);
                   return (
-                    <tr key={c.id}>
-                      <td style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--color-text-muted)' }}>{c.ref}</td>
-                      <td><div style={{ fontWeight: 600, fontSize: 13 }}>{isAr ? c.name.ar : c.name.en}</div>{c.chairName && <div style={{ fontSize: 11, color: 'var(--color-text-muted)' }}>👤 {c.chairName}</div>}</td>
-                      <td><span style={{ fontSize: 11, fontWeight: 600, color: tm.color, background: tm.bg, padding: '2px 8px', borderRadius: 99 }}>{isAr ? tm.ar : tm.en}</span></td>
-                      <td style={{ fontSize: 12 }}>{isAr ? fm.ar : fm.en}</td>
-                      <td><span style={{ fontSize: 11, fontWeight: 600, color: c.isActive ? '#059669' : '#6b7280', background: c.isActive ? '#d1fae5' : '#f3f4f6', padding: '2px 8px', borderRadius: 99 }}>{c.isActive ? (isAr ? 'نشطة' : 'Active') : (isAr ? 'غير نشطة' : 'Inactive')}</span></td>
-                    </tr>
+                    <div key={f} className="rounded-inner bg-surface-2 p-2.5 min-h-[140px]">
+                      <div className="flex items-center justify-between px-1 mb-2">
+                        <span className="text-[12px] font-medium text-ink-2">{FREQ_META[f][lang]}</span>
+                        <span className="num text-[11px] text-ink-3">{list.length}</span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {list.length === 0 && <div className="h-8 rounded-full hatch border border-line opacity-60" />}
+                        {list.map((c, i) => (
+                          <motion.div key={c.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: EASE, delay: fi * 0.05 + i * 0.03 }}
+                            title={name(c)}
+                            className={cn('h-8 rounded-full px-3 text-[11.5px] flex items-center gap-1.5 truncate',
+                              c.isActive ? (i === 0 ? 'bg-night text-white' : 'bg-brand-soft text-brand') : 'bg-surface border border-line text-ink-3')}>
+                            <span className={cn('size-1.5 rounded-full shrink-0', c.isActive ? (i === 0 ? 'bg-accent' : 'bg-brand') : 'bg-ink-3')} />
+                            <span className="truncate">{name(c)}</span>
+                          </motion.div>
+                        ))}
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              </div>
+            </Card>
+          </Rise>
+
+          <Stagger className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            {committees.map(c => (
+              <Rise key={c.id}>
+                <Card className="h-full flex flex-col">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusChip map={TYPE_META} value={c.type} lang={lang} size="xs" dot={false} />
+                      <StatusChip map={ACTIVE_META} value={c.isActive ? 'yes' : 'no'} lang={lang} size="xs" />
+                    </div>
+                    <span className="num text-[11px] text-ink-3">{c.ref}</span>
+                  </div>
+                  <h3 className="font-semibold text-[15px] leading-snug mt-3">{name(c)}</h3>
+                  {c.chairName
+                    ? <div className="inline-flex items-center gap-1.5 text-[12px] text-ink-3 mt-1"><UserRound className="size-3.5" />{c.chairName}</div>
+                    : <div className="text-[12px] text-ink-3 mt-1">{isAr ? 'لم يُحدَّد رئيس اللجنة' : 'No chair assigned'}</div>}
+                  <div className="mt-auto pt-4">
+                    <div className="flex items-center justify-between text-[11.5px] text-ink-3 mb-1.5">
+                      <span>{isAr ? 'دورية الاجتماعات' : 'Meeting frequency'}</span>
+                      <Chip size="xs" tone="dark">{FREQ_META[c.meetingFrequency]?.[lang] ?? c.meetingFrequency}</Chip>
+                    </div>
+                    <FreqPills value={c.meetingFrequency} lang={lang} />
+                  </div>
+                </Card>
+              </Rise>
+            ))}
+          </Stagger>
+        </>
+      )}
+
+      <Modal
+        open={showForm}
+        onOpenChange={v => { if (!v) { setShowForm(false); setFormError(''); } else setShowForm(true); }}
+        title={isAr ? 'لجنة جديدة' : 'New committee'}
+        subtitle={isAr ? 'الحقول المعلّمة بنجمة مطلوبة' : 'Fields marked with a star are required'}
+        footer={<>
+          <Button onClick={handleAdd} loading={saving}>{isAr ? 'حفظ' : 'Save'}</Button>
+          <Button variant="ghost" onClick={() => { setShowForm(false); setFormError(''); }}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          <div className="flex-1" />
+          <SaveDraftButton draft={draft} />
+        </>}
+      >
+        <DraftNotice draft={draft} />
+        <FormGrid>
+          <Field label={isAr ? 'الاسم (عربي)' : 'Name (Arabic)'} required>
+            <Input dir="rtl" value={form.nameAr} onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))} invalid={!!formError && !form.nameAr.trim()} />
+          </Field>
+          <Field label={isAr ? 'الاسم (إنجليزي)' : 'Name (English)'}>
+            <Input dir="ltr" value={form.nameEn ?? ''} onChange={e => setForm(f => ({ ...f, nameEn: e.target.value }))} />
+          </Field>
+          <Field label={isAr ? 'النوع' : 'Type'}>
+            <Select value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value as CommitteeType }))}>
+              {(Object.keys(TYPE_META) as CommitteeType[]).map(t => <option key={t} value={t}>{TYPE_META[t][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'دورية الاجتماعات' : 'Meeting frequency'}>
+            <Select value={form.meetingFrequency} onChange={e => setForm(f => ({ ...f, meetingFrequency: e.target.value as Freq }))}>
+              {FREQS.map(k => <option key={k} value={k}>{FREQ_META[k][lang]}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'رئيس اللجنة' : 'Chair name'}>
+            <Input value={form.chairName ?? ''} onChange={e => setForm(f => ({ ...f, chairName: e.target.value }))} />
+          </Field>
+        </FormGrid>
+        {formError && <Alert tone="bad" className="mt-4">{formError}</Alert>}
+      </Modal>
     </AppShell>
   );
 }

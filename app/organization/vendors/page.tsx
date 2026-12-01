@@ -1,22 +1,73 @@
 'use client';
+
+/**
+ * Vendors — UI v2. Refs 17 (meta cards), 7 (table), 4 (dark sub-nav).
+ * See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
+
 import React, { useEffect, useState, useCallback } from 'react';
-import Link from 'next/link';
-import { AppShell } from '@/components/layout/AppShell';
+import { Plus, Handshake, UserRound, FileSignature, Mail, Phone, Hash, X, LayoutGrid, LayoutList, Ban, CircleCheck } from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
+import { OrgTabs, ORG_EDIT_ROLES } from '@/components/org/OrgTabs';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
 import { listVendors, createVendor, type CreateVendorInput } from '@/lib/services/organizationService';
 import type { Vendor, VendorStatus } from '@/lib/types';
+import {
+  PageHeader, Card, Button, Chip, Stagger, Rise, KpiCard, EmptyState, Skeleton, Modal, Alert, PillTabs, DataTable,
+  Field, FormGrid, Input, StatusChip, IconTile,
+  type Column, type Lang, type StatusMeta,
+} from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'الموردون والشركاء', en: 'Vendors & Partners' };
 type State = { status: 'loading' } | { status: 'done'; vendors: Vendor[] };
-const STATUS_META: Record<VendorStatus, { ar: string; en: string; color: string; bg: string }> = {
-  active:      { ar: 'نشط',    en: 'Active',      color: '#059669', bg: '#d1fae5' },
-  inactive:    { ar: 'غير نشط', en: 'Inactive',   color: '#6b7280', bg: '#f3f4f6' },
-  blacklisted: { ar: 'محظور',  en: 'Blacklisted', color: '#dc2626', bg: '#fee2e2' },
+type View = 'cards' | 'table';
+const STATUS_META: Record<VendorStatus, StatusMeta> = {
+  active:      { ar: 'نشط',     en: 'Active',      tone: 'ok' },
+  inactive:    { ar: 'غير نشط', en: 'Inactive',    tone: 'neutral' },
+  blacklisted: { ar: 'محظور',   en: 'Blacklisted', tone: 'bad' },
 };
 const BLANK: CreateVendorInput = { nameAr: '', nameEn: '', categories: [], contactName: '', email: '', phone: '', cr: '' };
+
+/** Small vendor card with meta icons (ref 17) */
+function VendorCard({ v, lang }: { v: Vendor; lang: Lang }) {
+  const isAr = lang === 'ar';
+  const nm = isAr ? v.name.ar : v.name.en;
+  return (
+    <Card className="h-full flex flex-col">
+      <div className="flex items-start justify-between gap-2">
+        <IconTile tone={v.status === 'blacklisted' ? 'bad' : v.status === 'active' ? 'brand' : 'neutral'} size={40}>
+          <span className="font-semibold text-[15px]">{(nm || v.name.ar || '?').trim().slice(0, 1)}</span>
+        </IconTile>
+        <StatusChip map={STATUS_META} value={v.status} lang={lang} size="xs" />
+      </div>
+      <div className="mt-3 min-w-0">
+        <div className="num text-[11px] text-ink-3">{v.ref}</div>
+        <h3 className="font-semibold text-[15px] leading-snug truncate">{nm}</h3>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5 mt-3 text-[11.5px] text-ink-3">
+        {v.contactName && <span className="inline-flex items-center gap-1.5"><UserRound className="size-3.5" />{v.contactName}</span>}
+        {v.email && <span className="inline-flex items-center gap-1.5 num" dir="ltr"><Mail className="size-3.5" />{v.email}</span>}
+        {v.phone && <span className="inline-flex items-center gap-1.5 num" dir="ltr"><Phone className="size-3.5" />{v.phone}</span>}
+        {v.cr && <span className="inline-flex items-center gap-1.5 num"><Hash className="size-3.5" />{v.cr}</span>}
+      </div>
+      {v.categories.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 mt-3">
+          {v.categories.map((c, i) => <Chip key={i} size="xs">{c}</Chip>)}
+        </div>
+      )}
+      <div className="mt-auto pt-4">
+        <div className="flex items-center justify-between rounded-inner bg-surface-2 px-3.5 py-2.5">
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-2"><FileSignature className="size-4" />{isAr ? 'العقود النشطة' : 'Active contracts'}</span>
+          <span className="num text-[20px] font-light">{v.activeContractsCount}</span>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 export default function VendorsPage() {
   const { profile, locale, user } = useAuth();
@@ -26,13 +77,15 @@ export default function VendorsPage() {
   const [catInput, setCatInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [view, setView] = useState<View>('cards');
 
   const draft = useFormDraft<CreateVendorInput>({
     formKey: 'org:vendor:new', value: form, onRestore: setForm,
     open: showForm, onFound: () => setShowForm(true),
   });
-  const isAr = locale === 'ar';
-  const canEdit = ['org_admin','platform_admin','pmo_director'].includes(profile?.role ?? '');
+  const lang: Lang = locale;
+  const isAr = lang === 'ar';
+  const canEdit = ORG_EDIT_ROLES.includes(profile?.role ?? '');
 
   const load = useCallback(() => {
     if (!profile?.orgId) return;
@@ -53,85 +106,136 @@ export default function VendorsPage() {
     } catch (e) { setFormError(String(e)); } finally { setSaving(false); }
   }
 
-  const inp: React.CSSProperties = { width: '100%', padding: '8px 11px', fontSize: 13, border: '1px solid var(--color-border)', borderRadius: 7, background: 'var(--color-bg-card)', boxSizing: 'border-box', fontFamily: 'inherit' };
-  const lbl: React.CSSProperties = { display: 'block', fontSize: 12, fontWeight: 600, color: '#374151', marginBottom: 4 };
+  const vendors = state.status === 'done' ? state.vendors : [];
+
+  const columns: Column<Vendor>[] = [
+    {
+      key: 'name', header: isAr ? 'المورد' : 'Vendor', sort: v => (isAr ? v.name.ar : v.name.en) ?? '',
+      cell: v => (
+        <div className="min-w-[200px]">
+          <div className="font-medium truncate max-w-[300px]">{isAr ? v.name.ar : v.name.en}</div>
+          <div className="text-[11.5px] text-ink-3 num">{v.ref}</div>
+        </div>
+      ),
+    },
+    { key: 'contact', header: isAr ? 'جهة الاتصال' : 'Contact', hideBelow: 'md', sort: v => v.contactName ?? '', cell: v => <span className="text-ink-2">{v.contactName || '—'}</span> },
+    { key: 'email', header: isAr ? 'البريد' : 'Email', hideBelow: 'lg', sort: v => v.email ?? '', cell: v => <span className="num text-ink-2 text-[12.5px]" dir="ltr">{v.email || '—'}</span> },
+    {
+      key: 'cats', header: isAr ? 'التصنيفات' : 'Categories', hideBelow: 'lg',
+      cell: v => v.categories.length ? <div className="flex flex-wrap gap-1">{v.categories.slice(0, 3).map((c, i) => <Chip key={i} size="xs">{c}</Chip>)}{v.categories.length > 3 && <Chip size="xs">+{v.categories.length - 3}</Chip>}</div> : <span className="text-ink-3">—</span>,
+    },
+    { key: 'contracts', header: isAr ? 'العقود' : 'Contracts', sort: v => v.activeContractsCount ?? 0, cell: v => <span className="num font-medium">{v.activeContractsCount}</span> },
+    { key: 'status', header: isAr ? 'الحالة' : 'Status', sort: v => v.status, cell: v => <StatusChip map={STATUS_META} value={v.status} lang={lang} size="xs" /> },
+  ];
 
   return (
     <AppShell pageTitle={PAGE_TITLE}>
-      <div dir={isAr ? 'rtl' : 'ltr'} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div style={{ fontSize: 12, color: 'var(--color-text-muted)', display: 'flex', gap: 6 }}>
-          <Link href="/organization" style={{ color: 'inherit', textDecoration: 'none' }}>{isAr ? 'ملف المنظمة' : 'Organization'}</Link>
-          <span>›</span><span style={{ color: 'var(--color-gold)', fontWeight: 600 }}>{isAr ? 'الموردون' : 'Vendors'}</span>
+      <PageHeader
+        title={isAr ? 'الموردون والشركاء' : 'Vendors & partners'}
+        subtitle={state.status === 'done'
+          ? (isAr ? `${state.vendors.length} مورد مسجل في مساحة العمل.` : `${state.vendors.length} vendors registered in this workspace.`)
+          : (isAr ? 'الموردون والشركاء والعقود النشطة.' : 'Vendors, partners and active contracts.')}
+        actions={canEdit ? <Button onClick={() => setShowForm(s => !s)} icon={<Plus className="size-4" />}>{isAr ? 'إضافة مورد' : 'Add vendor'}</Button> : undefined}
+      />
+      <OrgTabs lang={lang} />
+
+      {state.status === 'loading' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-36 rounded-card" />)}</div>
+          <Skeleton className="h-[240px] rounded-card" />
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>{state.status === 'done' ? (isAr ? `${state.vendors.length} مورد` : `${state.vendors.length} vendors`) : ''}</span>
-          {canEdit && <button onClick={() => setShowForm(s => !s)} style={{ padding: '7px 18px', background: 'var(--gold)', color: 'var(--navy)', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{isAr ? '+ إضافة مورد' : '+ Add Vendor'}</button>}
-        </div>
-        {showForm && (
-          <div style={{ background: 'var(--color-bg-card)', border: '1px solid var(--gold-border)', borderRadius: 12, padding: 18 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--navy-mid)', marginBottom: 14 }}>{isAr ? '➕ مورد جديد' : '➕ New Vendor'}</div>
-            <DraftNotice draft={draft} />
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-              <div><label style={lbl}>{isAr ? 'الاسم (عربي) *' : 'Name (AR) *'}</label><input dir="rtl" value={form.nameAr} onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'الاسم (إنجليزي)' : 'Name (EN)'}</label><input dir="ltr" value={form.nameEn ?? ''} onChange={e => setForm(f => ({ ...f, nameEn: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'جهة الاتصال' : 'Contact Name'}</label><input value={form.contactName ?? ''} onChange={e => setForm(f => ({ ...f, contactName: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'البريد الإلكتروني' : 'Email'}</label><input type="email" dir="ltr" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'الهاتف' : 'Phone'}</label><input dir="ltr" value={form.phone ?? ''} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} style={inp} /></div>
-              <div><label style={lbl}>{isAr ? 'السجل التجاري' : 'CR No.'}</label><input dir="ltr" value={form.cr ?? ''} onChange={e => setForm(f => ({ ...f, cr: e.target.value }))} style={inp} /></div>
-              <div style={{ gridColumn: '1/-1' }}>
-                <label style={lbl}>{isAr ? 'التصنيفات (اكتب وأضغط Enter)' : 'Categories (type and press Enter)'}</label>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
-                  {form.categories.map((c, i) => <span key={i} style={{ fontSize: 11, padding: '2px 10px', background: 'var(--gold-glow)', border: '1px solid var(--gold-border)', borderRadius: 99, display: 'flex', alignItems: 'center', gap: 4 }}>{c}<button onClick={() => setForm(f => ({ ...f, categories: f.categories.filter((_, j) => j !== i) }))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', fontSize: 14, padding: 0, lineHeight: 1 }}>×</button></span>)}
-                </div>
-                <input value={catInput} onChange={e => setCatInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && catInput.trim()) { setForm(f => ({ ...f, categories: [...f.categories, catInput.trim()] })); setCatInput(''); e.preventDefault(); } }} placeholder={isAr ? 'مثال: software' : 'e.g. software'} style={inp} />
+      )}
+
+      {state.status === 'done' && state.vendors.length === 0 && (
+        <Rise>
+          <Card>
+            <EmptyState lang={lang} icon={<Handshake className="size-6" />}
+              title={isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}
+              body={isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}
+              action={canEdit ? <Button onClick={() => setShowForm(true)} icon={<Plus className="size-4" />}>{isAr ? 'إضافة مورد' : 'Add vendor'}</Button> : undefined} />
+          </Card>
+        </Rise>
+      )}
+
+      {state.status === 'done' && state.vendors.length > 0 && (
+        <>
+          <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+            <KpiCard tone="feature" label={isAr ? 'كل الموردين' : 'All vendors'} value={vendors.length} icon={<Handshake className="size-4" />} />
+            <KpiCard label={isAr ? 'نشطون' : 'Active'} value={vendors.filter(v => v.status === 'active').length} icon={<CircleCheck className="size-4" />} />
+            <KpiCard label={isAr ? 'العقود النشطة' : 'Active contracts'} value={vendors.reduce((s, v) => s + (v.activeContractsCount || 0), 0)} icon={<FileSignature className="size-4" />} />
+            <KpiCard label={isAr ? 'محظورون' : 'Blacklisted'} value={vendors.filter(v => v.status === 'blacklisted').length} icon={<Ban className="size-4" />} />
+          </Stagger>
+
+          <div className="flex justify-end mb-3">
+            <PillTabs<View> value={view} onChange={setView} size="sm" items={[
+              { key: 'cards', label: <LayoutGrid className="size-4" aria-label={isAr ? 'بطاقات' : 'Cards'} /> },
+              { key: 'table', label: <LayoutList className="size-4" aria-label={isAr ? 'جدول' : 'Table'} /> },
+            ]} />
+          </div>
+
+          {view === 'cards' ? (
+            <Stagger className="grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+              {vendors.map(v => <Rise key={v.id}><VendorCard v={v} lang={lang} /></Rise>)}
+            </Stagger>
+          ) : (
+            <Rise><Card>
+              <DataTable lang={lang} rows={vendors} columns={columns} rowKey={v => v.id} exportName="vendors" initialSort={{ key: 'contracts', dir: 'desc' }} />
+            </Card></Rise>
+          )}
+        </>
+      )}
+
+      <Modal
+        open={showForm}
+        onOpenChange={v => { if (!v) { setShowForm(false); setFormError(''); } else setShowForm(true); }}
+        title={isAr ? 'مورد جديد' : 'New vendor'}
+        subtitle={isAr ? 'الحقول المعلّمة بنجمة مطلوبة' : 'Fields marked with a star are required'}
+        footer={<>
+          <Button onClick={handleAdd} loading={saving}>{isAr ? 'حفظ' : 'Save'}</Button>
+          <Button variant="ghost" onClick={() => { setShowForm(false); setFormError(''); }}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          <div className="flex-1" />
+          <SaveDraftButton draft={draft} />
+        </>}
+      >
+        <DraftNotice draft={draft} />
+        <FormGrid>
+          <Field label={isAr ? 'الاسم (عربي)' : 'Name (Arabic)'} required>
+            <Input dir="rtl" value={form.nameAr} onChange={e => setForm(f => ({ ...f, nameAr: e.target.value }))} invalid={!!formError && !form.nameAr.trim()} />
+          </Field>
+          <Field label={isAr ? 'الاسم (إنجليزي)' : 'Name (English)'}>
+            <Input dir="ltr" value={form.nameEn ?? ''} onChange={e => setForm(f => ({ ...f, nameEn: e.target.value }))} />
+          </Field>
+          <Field label={isAr ? 'جهة الاتصال' : 'Contact name'}>
+            <Input value={form.contactName ?? ''} onChange={e => setForm(f => ({ ...f, contactName: e.target.value }))} />
+          </Field>
+          <Field label={isAr ? 'البريد الإلكتروني' : 'Email'}>
+            <Input type="email" dir="ltr" value={form.email ?? ''} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} />
+          </Field>
+          <Field label={isAr ? 'الهاتف' : 'Phone'}>
+            <Input dir="ltr" value={form.phone ?? ''} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+          </Field>
+          <Field label={isAr ? 'السجل التجاري' : 'CR number'}>
+            <Input dir="ltr" value={form.cr ?? ''} onChange={e => setForm(f => ({ ...f, cr: e.target.value }))} />
+          </Field>
+          <Field className="sm:col-span-2" label={isAr ? 'التصنيفات' : 'Categories'} hint={isAr ? 'اكتب التصنيف ثم اضغط Enter' : 'Type a category and press Enter'}>
+            {form.categories.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {form.categories.map((c, i) => (
+                  <span key={i} className="inline-flex items-center gap-1 h-7 ps-3 pe-1 rounded-full bg-brand-soft text-brand text-[12px]">
+                    {c}
+                    <button type="button" aria-label={isAr ? 'حذف' : 'Remove'} onClick={() => setForm(f => ({ ...f, categories: f.categories.filter((_, j) => j !== i) }))}
+                      className="grid place-items-center size-5 rounded-full hover:bg-bad/15 hover:text-bad transition-colors"><X className="size-3" /></button>
+                  </span>
+                ))}
               </div>
-            </div>
-            {formError && <div style={{ color: '#dc2626', fontSize: 12, marginBottom: 10 }}>⚠️ {formError}</div>}
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
-              <SaveDraftButton draft={draft} style={{ padding: '7px 14px', fontSize: 12 }} />
-              <button onClick={() => { setShowForm(false); setFormError(''); }} style={{ padding: '7px 16px', fontSize: 12, background: 'transparent', border: '1px solid var(--color-border)', borderRadius: 7, cursor: 'pointer' }}>{isAr ? 'إلغاء' : 'Cancel'}</button>
-              <button onClick={handleAdd} disabled={saving} style={{ padding: '7px 18px', fontSize: 12, fontWeight: 700, background: saving ? '#94a3b8' : 'var(--navy-mid)', color: '#fff', border: 'none', borderRadius: 7, cursor: 'pointer' }}>{saving ? '⏳' : (isAr ? '✅ حفظ' : '✅ Save')}</button>
-            </div>
-          </div>
-        )}
-        {state.status === 'loading' && <div className="skeleton" style={{ height: 240, borderRadius: 14 }} />}
-        {state.status === 'done' && state.vendors.length === 0 && (
-          <div style={{ background: 'var(--color-bg-card)', border: '1px dashed var(--color-border)', borderRadius: 14, padding: '48px 24px', textAlign: 'center' }}>
-            <div style={{ fontSize: 36, marginBottom: 12 }}>🤝</div>
-            <p style={{ margin: '0 0 6px', fontWeight: 600, color: 'var(--navy-mid)' }}>{isAr ? 'لا توجد بيانات حتى الآن' : 'No data yet'}</p>
-            <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--color-text-muted)' }}>{isAr ? 'لا توجد بيانات حتى الآن. يمكنك إضافة البيانات يدويًا أو استيرادها لاحقًا.' : 'No data yet. You can add records manually or import them later.'}</p>
-            {canEdit && <button onClick={() => setShowForm(true)} style={{ padding: '8px 20px', background: 'var(--gold)', color: 'var(--navy)', border: 'none', borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{isAr ? '+ إضافة مورد' : '+ Add Vendor'}</button>}
-          </div>
-        )}
-        {state.status === 'done' && state.vendors.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {state.vendors.map(v => {
-              const sm = STATUS_META[v.status];
-              return (
-                <div key={v.id} className="card" style={{ padding: '14px 18px', display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                      <span style={{ fontFamily: 'monospace', fontSize: 10, color: 'var(--color-text-muted)' }}>{v.ref}</span>
-                      <span style={{ fontSize: 11, fontWeight: 600, color: sm.color, background: sm.bg, padding: '2px 8px', borderRadius: 99 }}>{isAr ? sm.ar : sm.en}</span>
-                    </div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--navy-mid)' }}>{isAr ? v.name.ar : v.name.en}</div>
-                    {v.contactName && <div style={{ fontSize: 12, color: 'var(--color-text-muted)', marginTop: 3 }}>👤 {v.contactName}</div>}
-                    {v.categories.length > 0 && (
-                      <div style={{ display: 'flex', gap: 5, marginTop: 7, flexWrap: 'wrap' }}>
-                        {v.categories.map((c, i) => <span key={i} style={{ fontSize: 10, padding: '2px 8px', borderRadius: 99, background: 'var(--color-bg)', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' }}>{c}</span>)}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ textAlign: 'center', flexShrink: 0 }}>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--navy-mid)' }}>{v.activeContractsCount}</div>
-                    <div style={{ fontSize: 10, color: 'var(--color-text-muted)' }}>{isAr ? 'عقود' : 'contracts'}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+            )}
+            <Input value={catInput} onChange={e => setCatInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && catInput.trim()) { setForm(f => ({ ...f, categories: [...f.categories, catInput.trim()] })); setCatInput(''); e.preventDefault(); } }}
+              placeholder={isAr ? 'مثال: software' : 'e.g. software'} />
+          </Field>
+        </FormGrid>
+        {formError && <Alert tone="bad" className="mt-4">{formError}</Alert>}
+      </Modal>
     </AppShell>
   );
 }

@@ -2,15 +2,17 @@
 
 /**
  * Draft UI — the "restored" note and the "حفظ كمسودة" button that go with
- * useFormDraft (lib/hooks/useFormDraft.ts).
+ * useFormDraft (lib/hooks/useFormDraft.ts). UI v2.
  */
 
 import { useState } from 'react';
+import { History, Save, Check, Loader2, AlertTriangle, CloudUpload } from 'lucide-react';
 import type { FormDraft } from '@/lib/hooks/useFormDraft';
+import { Alert, Button, cn } from '@/components/nq';
 
 function formatWhen(d: Date, isAr: boolean): string {
   const sameDay = d.toDateString() === new Date().toDateString();
-  const loc = isAr ? 'ar-EG' : 'en-GB';
+  const loc = isAr ? 'ar-EG-u-nu-latn' : 'en-GB';
   const time = d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
   return sameDay ? time : `${d.toLocaleDateString(loc, { day: 'numeric', month: 'short' })} ${time}`;
 }
@@ -21,32 +23,29 @@ export function DraftNotice({ draft, style }: { draft: FormDraft; style?: React.
   if (!draft.restoredAt) return null;
   const { isAr } = draft;
   return (
-    <div role="status" style={{
-      display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-      padding: '8px 12px', marginBottom: 14, borderRadius: 8,
-      background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontSize: 12,
-      ...style,
-    }}>
-      <span>
-        📝 {isAr
-          ? `تمت استعادة مسودتك المحفوظة (آخر حفظ ${formatWhen(draft.restoredAt, true)}) — يمكنك المتابعة من حيث توقفت.`
-          : `Restored your saved draft (last saved ${formatWhen(draft.restoredAt, false)}) — pick up where you left off.`}
-      </span>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          if (!confirm(isAr ? 'تجاهل المسودة والرجوع للنموذج الأصلي؟' : 'Discard the draft and go back to the original form?')) return;
-          setBusy(true);
-          try { await draft.discard(); } finally { setBusy(false); }
-        }}
-        style={{
-          marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer',
-          color: '#b91c1c', fontSize: 12, fontWeight: 600, textDecoration: 'underline', padding: 0,
-        }}
-      >
-        {isAr ? 'تجاهل المسودة' : 'Discard draft'}
-      </button>
+    <div style={style} className="mb-4">
+      <Alert tone="info" icon={<History className="size-4" />}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="flex-1 min-w-[200px]">
+            {isAr
+              ? `تمت استعادة مسودتك المحفوظة (آخر حفظ ${formatWhen(draft.restoredAt, true)})، ويمكنك المتابعة من حيث توقفت.`
+              : `Your saved draft was restored (last saved ${formatWhen(draft.restoredAt, false)}). You can pick up where you left off.`}
+          </span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (!confirm(isAr ? 'هل تريد تجاهل المسودة والعودة إلى النموذج الأصلي؟' : 'Discard the draft and go back to the original form?')) return;
+              setBusy(true);
+              try { await draft.discard(); } finally { setBusy(false); }
+            }}
+            className="ms-auto inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-[12px] font-medium text-bad hover:bg-bad/10 transition-colors disabled:opacity-50"
+          >
+            {busy && <Loader2 className="size-3.5 animate-spin" />}
+            {isAr ? 'تجاهل المسودة' : 'Discard draft'}
+          </button>
+        </div>
+      </Alert>
     </div>
   );
 }
@@ -56,27 +55,31 @@ export function SaveDraftButton({ draft, style }: { draft: FormDraft; style?: Re
   if (!draft.enabled) return null;
   const { isAr, status, savedAt } = draft;
   const statusText =
-    status === 'saving' ? (isAr ? 'جار حفظ المسودة…' : 'Saving draft…')
+    status === 'saving' ? (isAr ? 'جارٍ حفظ المسودة…' : 'Saving draft…')
     : status === 'error' ? (isAr ? 'تعذّر حفظ المسودة' : 'Could not save draft')
-    : savedAt ? (isAr ? `✓ المسودة محفوظة ${formatWhen(savedAt, true)}` : `✓ Draft saved ${formatWhen(savedAt, false)}`)
-    : (isAr ? 'يُحفظ تلقائياً أثناء الكتابة' : 'Autosaves as you type');
+    : savedAt ? (isAr ? `حُفظت المسودة ${formatWhen(savedAt, true)}` : `Draft saved ${formatWhen(savedAt, false)}`)
+    : (isAr ? 'تُحفظ تلقائيًا أثناء الكتابة' : 'Autosaves as you type');
+  const StatusIcon =
+    status === 'saving' ? Loader2
+    : status === 'error' ? AlertTriangle
+    : savedAt ? Check
+    : CloudUpload;
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      <button
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button
         type="button"
+        variant="dashed"
         onClick={() => { void draft.saveNow(); }}
         disabled={status === 'saving'}
-        style={{
-          padding: '8px 16px', fontSize: 13, fontWeight: 500, borderRadius: 8, cursor: 'pointer',
-          background: '#fff', color: 'var(--color-navy, #0f1f3d)',
-          border: '1px dashed var(--color-border, #cbd5e1)',
-          opacity: status === 'saving' ? 0.6 : 1,
-          ...style,
-        }}
+        icon={<Save className="size-4" />}
+        style={style}
       >
-        💾 {isAr ? 'حفظ كمسودة' : 'Save as draft'}
-      </button>
-      <span style={{ fontSize: 11, color: status === 'error' ? '#dc2626' : '#94a3b8' }}>{statusText}</span>
+        {isAr ? 'حفظ كمسودة' : 'Save as draft'}
+      </Button>
+      <span className={cn('inline-flex items-center gap-1 text-[11.5px]', status === 'error' ? 'text-bad' : savedAt && status !== 'saving' ? 'text-ok' : 'text-ink-3')}>
+        <StatusIcon className={cn('size-3.5', status === 'saving' && 'animate-spin')} />
+        {statusText}
+      </span>
     </span>
   );
 }

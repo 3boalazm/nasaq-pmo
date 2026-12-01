@@ -46,8 +46,9 @@ interface AuthContextValue {
   canWrite: () => boolean;
   isAdmin: () => boolean;
 
-  // Locale derived from profile
+  // Locale: the user's pick in this browser, else the profile's, else Arabic
   locale: 'ar' | 'en';
+  setLocale: (l: 'ar' | 'en') => void;
 }
 
 // ─── Context ─────────────────────────────────────────────────────────────────
@@ -153,13 +154,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── Locale ───────────────────────────────────────────────────────────────
 
-  const locale = profile?.preferredLocale ?? 'ar';
+  const [localeOverride, setLocaleOverride] = useState<'ar' | 'en' | null>(null);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('pmo_locale');
+      if (saved === 'ar' || saved === 'en') setLocaleOverride(saved);
+    } catch { /* storage blocked */ }
+  }, []);
+  const locale: 'ar' | 'en' = localeOverride ?? profile?.preferredLocale ?? 'ar';
+  const setLocale = useCallback((l: 'ar' | 'en') => {
+    setLocaleOverride(l);
+    try { localStorage.setItem('pmo_locale', l); } catch { /* storage blocked */ }
+  }, []);
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === 'ar' ? 'rtl' : 'ltr';
+  }, [locale]);
 
   const value: AuthContextValue = {
     user, profile, isLoading, error,
     login, logout, resetPassword,
     hasRole, hasAnyRole, canWrite, isAdmin,
-    locale,
+    locale, setLocale,
   };
 
   return (

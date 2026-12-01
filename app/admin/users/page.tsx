@@ -1,9 +1,18 @@
 'use client';
 
+/**
+ * Users & permissions — UI v2. Refs 18 (team directory) and 7 (table with
+ * checkboxes). Invite form in a modal. See docs/ui-v2/references.md.
+ */
+
 export const dynamic = 'force-dynamic';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  UserPlus, Users, UserCheck, RefreshCw, Sprout, Copy, Link2, Lock, Info, TriangleAlert, CircleCheckBig, X, Mail,
+} from 'lucide-react';
+import { AppShell } from '@/components/shell/Shell';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
@@ -14,39 +23,46 @@ import {
   inviteUser,
 } from '@/lib/services/adminService';
 import type { UserProfile, UserRole } from '@/lib/types';
+import {
+  PageHeader, Card, CardHead, Button, IconButton, Chip, Avatar, AvatarStack, Stagger, Rise, KpiCard, PillTabs, FilterBar,
+  DataTable, EmptyState, ErrorState, PageSkeleton, Modal, Field, FormGrid, Input, Select, Alert, Spinner, cn,
+  type Column, type Lang, type Tone,
+} from '@/components/nq';
+
+const PAGE_TITLE = { ar: 'المستخدمون والصلاحيات', en: 'Users & permissions' };
 
 // ─── Role options ─────────────────────────────────────────────────────────────
 
-const ROLE_OPTIONS: { value: UserRole; ar: string; en: string; color: string; bg: string }[] = [
-  { value: 'platform_admin',     ar: 'مدير المنصة',           en: 'Platform Admin',     color: '#7c3aed', bg: '#ede9fe' },
-  { value: 'org_admin',          ar: 'مدير النظام',            en: 'Org Admin',          color: '#0f1f3d', bg: '#e0e7ff' },
-  { value: 'pmo_director',       ar: 'مدير PMO',              en: 'PMO Director',       color: '#1d4ed8', bg: '#dbeafe' },
-  { value: 'consultant',         ar: 'مستشار',                en: 'Consultant',         color: '#059669', bg: '#d1fae5' },
-  { value: 'project_manager',    ar: 'مدير مشروع',            en: 'Project Manager',    color: '#d97706', bg: '#fef3c7' },
-  { value: 'team_member',        ar: 'عضو فريق',              en: 'Team Member',        color: '#6b7280', bg: '#f3f4f6' },
-  { value: 'project_sponsor',    ar: 'راعي المشروع',          en: 'Project Sponsor',    color: '#0891b2', bg: '#cffafe' },
-  { value: 'client_executive',   ar: 'مسؤول من جهة العميل',   en: 'Client Executive',   color: '#be185d', bg: '#fce7f3' },
-  { value: 'client_stakeholder', ar: 'مصلحة عميل',            en: 'Client Stakeholder', color: '#9f1239', bg: '#ffe4e6' },
+const ROLE_OPTIONS: { value: UserRole; ar: string; en: string; tone: Tone }[] = [
+  { value: 'platform_admin',     ar: 'مدير المنصة',              en: 'Platform admin',     tone: 'violet' },
+  { value: 'org_admin',          ar: 'مدير النظام',               en: 'Org admin',          tone: 'dark' },
+  { value: 'pmo_director',       ar: 'مدير مكتب إدارة المشاريع', en: 'PMO director',       tone: 'info' },
+  { value: 'consultant',         ar: 'مستشار',                   en: 'Consultant',         tone: 'ok' },
+  { value: 'project_manager',    ar: 'مدير مشروع',               en: 'Project manager',    tone: 'warn' },
+  { value: 'team_member',        ar: 'عضو فريق',                 en: 'Team member',        tone: 'neutral' },
+  { value: 'project_sponsor',    ar: 'راعي المشروع',             en: 'Project sponsor',    tone: 'brand' },
+  { value: 'client_executive',   ar: 'مسؤول لدى جهة العميل',     en: 'Client executive',   tone: 'bad' },
+  { value: 'client_stakeholder', ar: 'صاحب مصلحة لدى العميل',    en: 'Client stakeholder', tone: 'accent' },
 ];
 
-function getRoleMeta(role: UserRole) {
-  return ROLE_OPTIONS.find(r => r.value === role) ?? {
-    color: '#6b7280', bg: '#f3f4f6', ar: role, en: role, value: role,
-  };
-}
+type StatusTab = 'all' | 'active' | 'inactive';
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function AdminUsersPage() {
   const { user, profile, isLoading, locale } = useAuth();
   const router  = useRouter();
-  const isAr    = locale === 'ar';
-  const dir     = isAr ? 'rtl' : 'ltr';
+  const lang: Lang = locale;
+  const isAr    = lang === 'ar';
 
   const [users,   setUsers]   = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
   const [saving,  setSaving]  = useState<string | null>(null);
+
+  // Directory filters (view only)
+  const [search,    setSearch]    = useState('');
+  const [statusTab, setStatusTab] = useState<StatusTab>('all');
 
   // Invite panel state
   const [showInvite, setShowInvite] = useState(false);
@@ -90,37 +106,45 @@ export default function AdminUsersPage() {
     loadUsers();
   }, [user, profile, isLoading, canManage, loadUsers]);
 
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter(u => {
+      const active = u.isActive !== false;
+      if (statusTab === 'active' && !active) return false;
+      if (statusTab === 'inactive' && active) return false;
+      if (!q) return true;
+      return `${u.displayName ?? ''} ${u.displayNameEn ?? ''} ${u.email ?? ''}`.toLowerCase().includes(q);
+    });
+  }, [users, search, statusTab]);
+
   // ── Guards ──────────────────────────────────────────────────────────────────
 
   if (isLoading || (loading && users.length === 0 && !error)) {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
-        <span style={{ color: '#94a3b8', fontSize: 14 }}>{isAr ? 'جار التحميل...' : 'Loading...'}</span>
-      </div>
-    );
+    return <AppShell pageTitle={PAGE_TITLE}><PageSkeleton panels={1} /></AppShell>;
   }
 
   if (!profile?.orgId) {
     return (
-      <div dir={dir} style={{ padding: 48, textAlign: 'center' }}>
-        <p style={{ color: '#dc2626' }}>{isAr ? 'لم يتم إعداد الحساب بعد' : 'Account not set up yet'}</p>
-        <button onClick={() => router.push('/dashboard')} style={S.btnPrimary}>
-          {isAr ? 'إعداد الحساب' : 'Setup Account'}
-        </button>
-      </div>
+      <AppShell pageTitle={PAGE_TITLE}>
+        <Card>
+          <EmptyState lang={lang} icon={<TriangleAlert className="size-6" />}
+            title={isAr ? 'لم يُستكمل إعداد الحساب بعد' : 'Account not set up yet'}
+            action={<Button onClick={() => router.push('/dashboard')}>{isAr ? 'إعداد الحساب' : 'Set up account'}</Button>} />
+        </Card>
+      </AppShell>
     );
   }
 
   if (!canManage) {
     return (
-      <div dir={dir} style={{ padding: 48, textAlign: 'center' }}>
-        <div style={{ fontSize: 44, marginBottom: 16 }}>🔐</div>
-        <h2 style={{ color: '#0f1f3d', margin: '0 0 8px' }}>{isAr ? 'وصول مقيّد' : 'Restricted Access'}</h2>
-        <p style={{ color: '#94a3b8', margin: '0 0 20px', fontSize: 14 }}>
-          {isAr ? 'هذه الصفحة متاحة لمديري النظام فقط' : 'This page is available to system administrators only'}
-        </p>
-        <button onClick={() => router.push('/dashboard')} style={S.btnPrimary}>{isAr ? 'رجوع للرئيسية' : 'Back to Dashboard'}</button>
-      </div>
+      <AppShell pageTitle={PAGE_TITLE}>
+        <Card>
+          <EmptyState lang={lang} icon={<Lock className="size-6" />}
+            title={isAr ? 'وصول مقيّد' : 'Restricted access'}
+            body={isAr ? 'هذه الصفحة متاحة لمديري النظام فقط.' : 'This page is available to system administrators only.'}
+            action={<Button onClick={() => router.push('/dashboard')}>{isAr ? 'العودة إلى الرئيسية' : 'Back to dashboard'}</Button>} />
+        </Card>
+      </AppShell>
     );
   }
 
@@ -128,7 +152,7 @@ export default function AdminUsersPage() {
 
   async function handleRoleChange(userId: string, newRole: UserRole) {
     if (userId === user!.uid && newRole !== 'org_admin' && newRole !== 'platform_admin') {
-      if (!confirm(isAr ? 'هل أنت متأكد؟ قد تفقد صلاحيات الإدارة!' : 'Are you sure? You may lose admin access!')) return;
+      if (!confirm(isAr ? 'هل أنت متأكد؟ قد تفقد صلاحيات الإدارة.' : 'Are you sure? You may lose admin access!')) return;
     }
     setSaving(userId);
     try {
@@ -154,7 +178,7 @@ export default function AdminUsersPage() {
   async function handleInvite() {
     setInviteError(null);
     if (!inviteForm.email.trim())       { setInviteError(isAr ? 'البريد الإلكتروني مطلوب' : 'Email is required'); return; }
-    if (!inviteForm.displayName.trim()) { setInviteError(isAr ? 'الاسم بالعربي مطلوب' : 'Arabic name is required'); return; }
+    if (!inviteForm.displayName.trim()) { setInviteError(isAr ? 'الاسم بالعربية مطلوب' : 'Arabic name is required'); return; }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(inviteForm.email.trim())) { setInviteError(isAr ? 'البريد الإلكتروني غير صالح' : 'Invalid email address'); return; }
 
@@ -183,400 +207,252 @@ export default function AdminUsersPage() {
 
   const totalUsers  = users.length;
   const activeUsers = users.filter(u => u.isActive !== false).length;
-  const topRoles    = ROLE_OPTIONS
-    .map(r => ({ ...r, count: users.filter(u => u.role === r.value).length }))
-    .filter(r => r.count > 0)
-    .slice(0, 3);
+  const roleGroups  = ROLE_OPTIONS
+    .map(r => ({ ...r, people: users.filter(u => u.role === r.value) }))
+    .filter(r => r.people.length > 0);
+  const topRoles    = roleGroups.slice(0, 2);
 
   const setupLink = typeof window !== 'undefined' ? `${window.location.origin}/admin/setup` : '/admin/setup';
+
+  const openInvite = () => { setShowInvite(true); setInviteError(null); setInviteSuccess(null); };
+
+  const columns: Column<UserProfile>[] = [
+    {
+      key: 'user', header: isAr ? 'المستخدم' : 'User', sort: u => u.displayName || '',
+      cell: u => {
+        const isSelf = u.id === user!.uid;
+        return (
+          <div className={cn('flex items-center gap-3 min-w-[200px]', u.isActive === false && 'opacity-55')}>
+            <Avatar name={u.displayName || u.email || '?'} size={36} />
+            <div className="min-w-0">
+              <div className="font-medium text-ink flex items-center gap-1.5">
+                <span className="truncate">{u.displayName || '—'}</span>
+                {isSelf && <Chip tone="info" size="xs">{isAr ? 'أنت' : 'You'}</Chip>}
+              </div>
+              {u.displayNameEn && u.displayNameEn !== u.displayName && <div className="text-[11.5px] text-ink-3 truncate">{u.displayNameEn}</div>}
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'email', header: isAr ? 'البريد' : 'Email', hideBelow: 'md', sort: u => u.email || '',
+      cell: u => <span dir="ltr" className="block text-ink-2 text-[12.5px] truncate max-w-[240px] text-start">{u.email}</span>,
+    },
+    {
+      key: 'role', header: isAr ? 'الدور' : 'Role', sort: u => ROLE_OPTIONS.findIndex(r => r.value === u.role),
+      cell: u => {
+        const isSelf = u.id === user!.uid;
+        const isBusy = saving === u.id;
+        return (
+          <div className="min-w-[170px] max-w-[220px]">
+            <Select
+              value={u.role}
+              disabled={isBusy || isSelf}
+              onChange={e => handleRoleChange(u.id, e.target.value as UserRole)}
+              title={isSelf ? (isAr ? 'لا يمكن تغيير دورك الشخصي' : 'Cannot change your own role') : ''}
+              className="h-9 text-[12.5px] rounded-full ps-3"
+            >
+              {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{isAr ? r.ar : r.en}</option>)}
+            </Select>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'status', header: isAr ? 'الحالة' : 'Status', sort: u => (u.isActive === false ? 1 : 0),
+      cell: u => u.isActive !== false
+        ? <Chip tone="ok" size="xs" dot>{isAr ? 'نشط' : 'Active'}</Chip>
+        : <Chip size="xs" dot>{isAr ? 'موقوف' : 'Inactive'}</Chip>,
+    },
+    {
+      key: 'actions', header: isAr ? 'إجراءات' : 'Actions',
+      cell: u => {
+        const isSelf = u.id === user!.uid;
+        const isActive = u.isActive !== false;
+        if (saving === u.id) return <Spinner className="size-4" />;
+        return (
+          <Button size="sm" variant={isActive ? 'danger' : 'secondary'} disabled={isSelf}
+            onClick={() => handleToggleActive(u.id, isActive)}
+            title={isSelf ? (isAr ? 'لا يمكنك إيقاف حسابك' : 'Cannot deactivate yourself') : ''}>
+            {isActive ? (isAr ? 'إيقاف' : 'Deactivate') : (isAr ? 'تفعيل' : 'Activate')}
+          </Button>
+        );
+      },
+    },
+  ];
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <div dir={dir} style={{ padding: '28px 32px', maxWidth: 1100, margin: '0 auto' }}>
-
-      {/* ── Page header ───────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <button onClick={() => router.push('/dashboard')} style={S.linkBtn}>
-            {isAr ? '← الرئيسية' : '← Dashboard'}
-          </button>
-          <h1 style={{ margin: '6px 0 4px', fontSize: 22, fontWeight: 800, color: '#0f1f3d' }}>
-            {isAr ? '👥 إدارة المستخدمين والصلاحيات' : '👥 Users & Permissions'}
-          </h1>
-          <p style={{ margin: 0, fontSize: 13, color: '#94a3b8' }}>
-            {isAr ? `المؤسسة: ` : 'Organisation: '}
-            <code style={{ background: '#f1f5f9', padding: '1px 6px', borderRadius: 4, fontSize: 12 }}>
-              {profile.orgId}
-            </code>
-          </p>
-        </div>
-        <button
-          onClick={() => { setShowInvite(s => !s); setInviteError(null); setInviteSuccess(null); }}
-          style={{ ...S.btnGold, display: 'flex', alignItems: 'center', gap: 6 }}>
-          {showInvite ? (isAr ? '✕ إغلاق' : '✕ Close') : (isAr ? '+ دعوة مستخدم جديد' : '+ Invite New User')}
-        </button>
-      </div>
+    <AppShell pageTitle={PAGE_TITLE}>
+      <PageHeader
+        crumbs={[{ label: isAr ? 'الرئيسية' : 'Dashboard', href: '/dashboard' }, { label: isAr ? 'الإدارة' : 'Admin' }]}
+        title={isAr ? 'إدارة المستخدمين والصلاحيات' : 'Users & permissions'}
+        subtitle={<>{isAr ? 'المؤسسة: ' : 'Organisation: '}<code dir="ltr" className="num rounded-md bg-surface-3 px-1.5 py-0.5 text-[12px] text-ink-2">{profile.orgId}</code></>}
+        actions={<>
+          <Button variant="secondary" icon={<RefreshCw className="size-4" />} onClick={loadUsers}>{isAr ? 'تحديث' : 'Refresh'}</Button>
+          <Button variant="secondary" icon={<Sprout className="size-4" />} onClick={() => router.push('/seed')}>{isAr ? 'البيانات التجريبية' : 'Seed data'}</Button>
+          <Button icon={<UserPlus className="size-4" />} onClick={openInvite}>{isAr ? 'دعوة مستخدم جديد' : 'Invite new user'}</Button>
+        </>}
+      />
 
       {/* ── Stats row ─────────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12, marginBottom: 24 }}>
-        <div style={S.statCard}>
-          <div style={{ fontSize: 28, fontWeight: 800, color: '#0f1f3d' }}>{totalUsers}</div>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{isAr ? 'إجمالي المستخدمين' : 'Total Users'}</div>
-        </div>
-        <div style={S.statCard}>
-          <div style={{ fontSize: 28, fontWeight: 800, color: '#059669' }}>{activeUsers}</div>
-          <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 2 }}>{isAr ? 'نشطون' : 'Active'}</div>
-        </div>
+      <Stagger className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
+        <KpiCard tone="feature" label={isAr ? 'إجمالي المستخدمين' : 'Total users'} value={totalUsers} icon={<Users className="size-4" />} />
+        <KpiCard label={isAr ? 'نشطون' : 'Active'} value={activeUsers} icon={<UserCheck className="size-4" />}
+          hint={totalUsers - activeUsers > 0 ? (isAr ? `إضافةً إلى ${totalUsers - activeUsers} حساب موقوف` : `Plus ${totalUsers - activeUsers} inactive`) : undefined} />
         {topRoles.map(r => (
-          <div key={r.value} style={{ ...S.statCard, borderTop: `3px solid ${r.color}` }}>
-            <div style={{ fontSize: 24, fontWeight: 800, color: r.color }}>{r.count}</div>
-            <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{isAr ? r.ar : r.en}</div>
-          </div>
+          <KpiCard key={r.value} label={isAr ? r.ar : r.en} value={r.people.length} foot={<AvatarStack names={r.people.map(p => p.displayName || p.email)} size={26} />} />
         ))}
-      </div>
+      </Stagger>
 
       {/* ── Invite success banner ─────────────────────────────────────── */}
       {inviteSuccess && (
-        <div style={{ background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 10, padding: '14px 18px', marginBottom: 20, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-          <span style={{ fontSize: 20 }}>✅</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: '#059669', marginBottom: 6 }}>
-              {isAr ? `تم إرسال الدعوة لـ ${inviteSuccess}` : `Invitation sent to ${inviteSuccess}`}
+        <Rise className="mb-5">
+          <div className="rounded-card border border-ok/25 bg-ok/8 p-4 sm:p-5 flex items-start gap-3">
+            <span className="grid place-items-center size-10 rounded-2xl bg-ok/15 text-ok shrink-0"><CircleCheckBig className="size-5" /></span>
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-ok">{isAr ? `تم إرسال الدعوة إلى ${inviteSuccess}` : `Invitation sent to ${inviteSuccess}`}</div>
+              <div className="text-[12.5px] text-ink-2 mt-1">
+                {isAr ? 'أرسل الرابط أدناه إلى المستخدم، وعند زيارته سيجد بياناته مُعبّأة تلقائيًا:' : 'Share the link below with the user. When they visit, their details will be pre-filled:'}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 mt-2.5">
+                <code dir="ltr" className="rounded-xl bg-surface border border-line px-3 py-1.5 text-[12px] text-ink break-all">{setupLink}</code>
+                <Button size="sm" variant="dark" icon={<Copy className="size-3.5" />} onClick={() => { navigator.clipboard?.writeText(setupLink); }}>{isAr ? 'نسخ' : 'Copy'}</Button>
+              </div>
+              <div className="text-[11.5px] text-warn mt-2.5 flex items-start gap-1.5">
+                <TriangleAlert className="size-3.5 mt-0.5 shrink-0" />
+                {isAr
+                  ? 'تذكير: يجب تسجيل المستخدم في Firebase Console أولًا (Authentication ← Add User) قبل زيارة الرابط.'
+                  : 'Reminder: The user must be registered in Firebase Console first (Authentication → Add User) before visiting the link.'}
+              </div>
             </div>
-            <div style={{ fontSize: 12, color: '#166534', marginBottom: 8 }}>
-              {isAr
-                ? 'أرسل الرابط أدناه للمستخدم. عند زيارته، سيجد بياناته مُعبَّأة تلقائياً:'
-                : 'Share the link below with the user. When they visit, their details will be pre-filled:'}
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <code style={{ background: '#dcfce7', border: '1px solid #86efac', padding: '5px 10px', borderRadius: 6, fontSize: 12, color: '#166534', wordBreak: 'break-all' }}>
-                {setupLink}
-              </code>
-              <button
-                onClick={() => { navigator.clipboard?.writeText(setupLink); }}
-                style={{ padding: '4px 12px', fontSize: 11, fontWeight: 600, background: '#059669', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
-                {isAr ? 'نسخ' : 'Copy'}
-              </button>
-            </div>
-            <div style={{ fontSize: 11, color: '#166534', marginTop: 8 }}>
-              {isAr
-                ? '⚠️ تذكير: يجب على المستخدم أن يُسجَّل في Firebase Console أولاً (Authentication → Add User) قبل زيارة الرابط'
-                : '⚠️ Reminder: The user must be registered in Firebase Console first (Authentication → Add User) before visiting the link.'}
-            </div>
+            <IconButton label={isAr ? 'إغلاق' : 'Close'} variant="ghost" onClick={() => setInviteSuccess(null)}><X className="size-4" /></IconButton>
           </div>
-          <button onClick={() => setInviteSuccess(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, color: '#94a3b8', flexShrink: 0 }}>✕</button>
-        </div>
+        </Rise>
       )}
 
-      {/* ── Invite form panel ─────────────────────────────────────────── */}
-      {showInvite && (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 14, padding: 24, marginBottom: 24, boxShadow: '0 4px 20px rgba(15,31,61,.08)' }}>
-          <h3 style={{ margin: '0 0 18px', fontSize: 15, fontWeight: 700, color: '#0f1f3d' }}>
-            {isAr ? '📨 دعوة مستخدم جديد' : '📨 Invite New User'}
-          </h3>
-          <DraftNotice draft={inviteDraft} />
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14, marginBottom: 14 }}>
-
-            {/* Email */}
-            <div>
-              <label style={S.label}>{isAr ? 'البريد الإلكتروني *' : 'Email Address *'}</label>
-              <input
-                type="email"
-                dir="ltr"
-                value={inviteForm.email}
-                onChange={e => setInviteForm(f => ({ ...f, email: e.target.value }))}
-                placeholder="user@example.com"
-                style={S.input}
-                onFocus={e => { e.target.style.borderColor = '#c9983a'; e.target.style.boxShadow = '0 0 0 3px rgba(201,152,58,.18)'; e.target.style.outline = 'none'; }}
-                onBlur={e => { e.target.style.borderColor = '#e2e8f4'; e.target.style.boxShadow = 'none'; }}
-              />
-            </div>
-
-            {/* Arabic name */}
-            <div>
-              <label style={S.label}>{isAr ? 'الاسم بالعربي *' : 'Arabic Name *'}</label>
-              <input
-                dir="rtl"
-                value={inviteForm.displayName}
-                onChange={e => setInviteForm(f => ({ ...f, displayName: e.target.value }))}
-                placeholder={isAr ? 'مثال: أحمد محمد' : 'e.g. أحمد محمد'}
-                style={S.input}
-                onFocus={e => { e.target.style.borderColor = '#c9983a'; e.target.style.boxShadow = '0 0 0 3px rgba(201,152,58,.18)'; e.target.style.outline = 'none'; }}
-                onBlur={e => { e.target.style.borderColor = '#e2e8f4'; e.target.style.boxShadow = 'none'; }}
-              />
-            </div>
-
-            {/* English name */}
-            <div>
-              <label style={S.label}>{isAr ? 'الاسم بالإنجليزي' : 'English Name'}</label>
-              <input
-                dir="ltr"
-                value={inviteForm.displayNameEn}
-                onChange={e => setInviteForm(f => ({ ...f, displayNameEn: e.target.value }))}
-                placeholder="e.g. Ahmed Mohammed"
-                style={S.input}
-                onFocus={e => { e.target.style.borderColor = '#c9983a'; e.target.style.boxShadow = '0 0 0 3px rgba(201,152,58,.18)'; e.target.style.outline = 'none'; }}
-                onBlur={e => { e.target.style.borderColor = '#e2e8f4'; e.target.style.boxShadow = 'none'; }}
-              />
-            </div>
-
-            {/* Role */}
-            <div>
-              <label style={S.label}>{isAr ? 'الدور الوظيفي *' : 'Role *'}</label>
-              <select
-                value={inviteForm.role}
-                onChange={e => setInviteForm(f => ({ ...f, role: e.target.value as UserRole }))}
-                style={{ ...S.input, cursor: 'pointer' }}>
-                {ROLE_OPTIONS.map(r => (
-                  <option key={r.value} value={r.value}>{isAr ? r.ar : r.en}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {inviteError && (
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 14, fontSize: 13, color: '#dc2626' }}>
-              ⚠️ {inviteError}
-            </div>
-          )}
-
-          {/* Info box */}
-          <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 12, color: '#92400e' }}>
-            <strong>{isAr ? '⚠️ خطوة مهمة قبل الإرسال:' : '⚠️ Important step before sending:'}</strong>
-            {' '}
-            {isAr
-              ? 'تأكد أن المستخدم مُسجَّل في Firebase Console أولاً. اذهب إلى Firebase → Authentication → Users → Add User وأدخل نفس البريد الإلكتروني وكلمة مرور مؤقتة.'
-              : 'Make sure the user is registered in Firebase Console first. Go to Firebase → Authentication → Users → Add User and enter the same email with a temporary password.'}
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap', alignItems: 'center' }}>
-            <SaveDraftButton draft={inviteDraft} />
-            <button onClick={() => { setShowInvite(false); setInviteError(null); }} style={S.btnOutline}>
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button onClick={handleInvite} disabled={inviting} style={{ ...S.btnGold, opacity: inviting ? 0.7 : 1, cursor: inviting ? 'not-allowed' : 'pointer' }}>
-              {inviting
-                ? (isAr ? '⏳ جار الإرسال...' : '⏳ Sending...')
-                : (isAr ? '📨 إرسال الدعوة' : '📨 Send Invitation')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── How to add users info (when invite is closed) ─────────────── */}
+      {/* ── How to add users (when invite is closed) ─────────────────── */}
       {!showInvite && !inviteSuccess && (
-        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: '10px 16px', marginBottom: 18, fontSize: 12, color: '#0369a1', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <span style={{ fontSize: 16, flexShrink: 0 }}>💡</span>
-          <div>
-            <strong>{isAr ? 'كيفية إضافة مستخدمين جدد: ' : 'How to add new users: '}</strong>
-            {isAr
-              ? 'أنشئ المستخدم في Firebase Console (Authentication → Add User)، ثم اضغط "دعوة مستخدم جديد" أعلاه لتحديد الدور والإرسال.'
-              : 'Create the user in Firebase Console (Authentication → Add User), then click "Invite New User" above to assign a role and send the setup link.'}
-          </div>
-        </div>
+        <Alert tone="info" className="mb-5" icon={<Info className="size-4" />}>
+          <strong>{isAr ? 'طريقة إضافة مستخدمين جدد: ' : 'How to add new users: '}</strong>
+          {isAr
+            ? 'أنشئ المستخدم في Firebase Console (Authentication ← Add User)، ثم اضغط «دعوة مستخدم جديد» لتحديد الدور وإرسال رابط الإعداد.'
+            : 'Create the user in Firebase Console (Authentication → Add User), then click "Invite New User" above to assign a role and send the setup link.'}
+        </Alert>
       )}
 
       {/* ── Error ─────────────────────────────────────────────────────── */}
-      {error && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 16, fontSize: 13, color: '#dc2626' }}>
-          ⚠️ {error}
-          <button onClick={loadUsers} style={{ marginInlineStart: 12, fontSize: 12, color: '#dc2626', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer' }}>
-            {isAr ? 'إعادة المحاولة' : 'Retry'}
-          </button>
+      {error && <div className="mb-5"><ErrorState lang={lang} message={error} onRetry={loadUsers} /></div>}
+
+      <Stagger className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        {/* ── Users table (ref 7) ───────────────────────────────────────── */}
+        <Rise className="xl:col-span-8 min-w-0">
+          <Card>
+            <CardHead title={isAr ? `قائمة المستخدمين (${totalUsers})` : `User list (${totalUsers})`} action={
+              <PillTabs<StatusTab> size="sm" value={statusTab} onChange={setStatusTab} items={[
+                { key: 'all', label: isAr ? 'الكل' : 'All', count: totalUsers },
+                { key: 'active', label: isAr ? 'نشطون' : 'Active', count: activeUsers },
+                { key: 'inactive', label: isAr ? 'موقوفون' : 'Inactive', count: totalUsers - activeUsers },
+              ]} />
+            } />
+            {users.length > 0 && (
+              <FilterBar lang={lang} search={search} onSearch={setSearch} active={search.trim() ? 1 : 0} onClear={() => setSearch('')}
+                placeholder={isAr ? 'الاسم أو البريد الإلكتروني' : 'Name or email'} />
+            )}
+            {loading ? (
+              <div className="grid place-items-center py-14"><Spinner /></div>
+            ) : users.length === 0 ? (
+              <EmptyState lang={lang} icon={<Users className="size-6" />}
+                title={isAr ? 'لا يوجد مستخدمون بعد' : 'No users yet'}
+                body={isAr ? 'أنت المستخدم الأول؛ ابدأ بدعوة أعضاء الفريق.' : 'You are the first user — start by inviting team members.'}
+                action={<Button icon={<UserPlus className="size-4" />} onClick={() => setShowInvite(true)}>{isAr ? 'دعوة مستخدم' : 'Invite user'}</Button>} />
+            ) : (
+              <DataTable lang={lang} rows={filtered} columns={columns} rowKey={u => u.id} selectable exportName="users"
+                empty={<EmptyState lang={lang} compact title={isAr ? 'لا نتائج مطابقة' : 'No matches'}
+                  action={<Button variant="secondary" onClick={() => { setSearch(''); setStatusTab('all'); }}>{isAr ? 'مسح الفلاتر' : 'Clear filters'}</Button>} />} />
+            )}
+          </Card>
+        </Rise>
+
+        {/* ── Team directory (ref 18) + setup link ──────────────────────── */}
+        <div className="xl:col-span-4 space-y-4 min-w-0">
+          <Rise>
+            <Card>
+              <CardHead title={isAr ? 'دليل الفريق' : 'Team directory'} subtitle={isAr ? 'الأعضاء حسب الدور' : 'Members by role'} />
+              {roleGroups.length === 0 ? (
+                <div className="text-[13px] text-ink-3 py-6 text-center">{isAr ? 'لا يوجد أعضاء بعد' : 'No members yet'}</div>
+              ) : (
+                <ul className="space-y-1">
+                  {roleGroups.map(r => (
+                    <li key={r.value} className="flex items-center gap-3 rounded-2xl px-2 py-2.5 hover:bg-surface-2 transition-colors">
+                      <AvatarStack names={r.people.map(p => p.displayName || p.email)} max={3} size={30} />
+                      <div className="min-w-0 flex-1">
+                        <Chip tone={r.tone} size="xs">{isAr ? r.ar : r.en}</Chip>
+                        <div className="text-[11.5px] text-ink-3 mt-1 truncate">{r.people.slice(0, 2).map(p => p.displayName || p.email).join('، ')}</div>
+                      </div>
+                      <span className="num text-[15px] font-medium">{r.people.length}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </Rise>
+          <Rise>
+            <Card tone="night">
+              <CardHead title={isAr ? 'رابط إعداد المستخدمين' : 'User setup link'} subtitle={isAr ? 'شاركه مع الأعضاء الجدد' : 'Share with new team members'} icon={<Link2 className="size-4" />} />
+              <code dir="ltr" className="block rounded-xl bg-white/10 px-3 py-2 text-[12px] text-white/90 break-all">{setupLink}</code>
+              <Button className="mt-3" variant="accent" size="sm" icon={<Copy className="size-3.5" />} onClick={() => { navigator.clipboard?.writeText(setupLink); }}>
+                {isAr ? 'نسخ الرابط' : 'Copy link'}
+              </Button>
+            </Card>
+          </Rise>
         </div>
-      )}
+      </Stagger>
 
-      {/* ── Action bar ───────────────────────────────────────────────── */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: '#0f1f3d' }}>
-          {isAr ? `قائمة المستخدمين (${totalUsers})` : `User List (${totalUsers})`}
-        </h2>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={loadUsers} style={S.btnOutline}>
-            {isAr ? '🔄 تحديث' : '🔄 Refresh'}
-          </button>
-          <button onClick={() => router.push('/seed')} style={S.btnOutline}>
-            {isAr ? '🌱 البيانات التجريبية' : '🌱 Seed Data'}
-          </button>
-        </div>
-      </div>
+      {/* ── Invite modal ──────────────────────────────────────────────── */}
+      <Modal
+        open={showInvite}
+        onOpenChange={v => { if (!v) { setShowInvite(false); setInviteError(null); } }}
+        title={isAr ? 'دعوة مستخدم جديد' : 'Invite new user'}
+        subtitle={isAr ? 'يُنشأ رمز إعداد بالبريد الإلكتروني والدور المحدد' : 'A setup token is created for the email and role you choose'}
+        footer={<>
+          <SaveDraftButton draft={inviteDraft} />
+          <div className="flex-1" />
+          <Button variant="secondary" onClick={() => { setShowInvite(false); setInviteError(null); }}>{isAr ? 'إلغاء' : 'Cancel'}</Button>
+          <Button icon={<Mail className="size-4" />} loading={inviting} onClick={handleInvite}>
+            {inviting ? (isAr ? 'جارٍ الإرسال…' : 'Sending…') : (isAr ? 'إرسال الدعوة' : 'Send invitation')}
+          </Button>
+        </>}
+      >
+        <DraftNotice draft={inviteDraft} />
+        <FormGrid>
+          <Field label={isAr ? 'البريد الإلكتروني' : 'Email address'} required>
+            <Input type="email" dir="ltr" value={inviteForm.email} onChange={e => setInviteForm(f => ({ ...f, email: e.target.value }))} placeholder="user@example.com" />
+          </Field>
+          <Field label={isAr ? 'الدور الوظيفي' : 'Role'} required>
+            <Select value={inviteForm.role} onChange={e => setInviteForm(f => ({ ...f, role: e.target.value as UserRole }))}>
+              {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{isAr ? r.ar : r.en}</option>)}
+            </Select>
+          </Field>
+          <Field label={isAr ? 'الاسم بالعربية' : 'Arabic name'} required>
+            <Input dir="rtl" value={inviteForm.displayName} onChange={e => setInviteForm(f => ({ ...f, displayName: e.target.value }))} placeholder={isAr ? 'مثال: أحمد محمد' : 'e.g. أحمد محمد'} />
+          </Field>
+          <Field label={isAr ? 'الاسم بالإنجليزية' : 'English name'}>
+            <Input dir="ltr" value={inviteForm.displayNameEn} onChange={e => setInviteForm(f => ({ ...f, displayNameEn: e.target.value }))} placeholder="e.g. Ahmed Mohammed" />
+          </Field>
+        </FormGrid>
 
-      {/* ── Users table ──────────────────────────────────────────────── */}
-      {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px 0', color: '#94a3b8', fontSize: 14 }}>
-          {isAr ? 'جار تحميل المستخدمين...' : 'Loading users...'}
-        </div>
-      ) : users.length === 0 ? (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12, padding: '48px 24px', textAlign: 'center' }}>
-          <div style={{ fontSize: 44, marginBottom: 12 }}>👤</div>
-          <h3 style={{ margin: '0 0 8px', color: '#0f1f3d' }}>{isAr ? 'لا يوجد مستخدمون بعد' : 'No users yet'}</h3>
-          <p style={{ margin: '0 0 20px', color: '#94a3b8', fontSize: 13 }}>
-            {isAr ? 'أنت المستخدم الأول — ابدأ بدعوة أعضاء الفريق' : 'You are the first user — start by inviting team members'}
-          </p>
-          <button onClick={() => setShowInvite(true)} style={S.btnGold}>
-            {isAr ? '+ دعوة مستخدم' : '+ Invite User'}
-          </button>
-        </div>
-      ) : (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12, overflow: 'hidden' }}>
+        {inviteError && <Alert tone="bad" className="mt-4" icon={<TriangleAlert className="size-4" />}>{inviteError}</Alert>}
 
-          {/* Table header */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr 1fr 90px 110px', padding: '10px 20px', background: '#fafbfd', borderBottom: '1px solid #e2e8f4', fontSize: 11, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' as const, letterSpacing: '.05em' }}>
-            <span>{isAr ? 'المستخدم' : 'User'}</span>
-            <span>{isAr ? 'البريد' : 'Email'}</span>
-            <span>{isAr ? 'الدور' : 'Role'}</span>
-            <span style={{ textAlign: 'center' }}>{isAr ? 'الحالة' : 'Status'}</span>
-            <span style={{ textAlign: 'center' }}>{isAr ? 'إجراءات' : 'Actions'}</span>
-          </div>
-
-          {/* Rows */}
-          {users.map(u => {
-            const meta     = getRoleMeta(u.role);
-            const isSelf   = u.id === user!.uid;
-            const isActive = u.isActive !== false;
-            const isBusy   = saving === u.id;
-
-            return (
-              <div key={u.id} style={{
-                display: 'grid', gridTemplateColumns: '1fr 1.4fr 1fr 90px 110px',
-                padding: '12px 20px', borderBottom: '1px solid #f1f5f9',
-                alignItems: 'center', opacity: isActive ? 1 : 0.55, transition: 'background .15s',
-              }}
-              onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.background = '#fafbfd'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.background = 'transparent'; }}>
-
-                {/* Name + avatar */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 34, height: 34, borderRadius: '50%', flexShrink: 0, background: meta.bg, border: `1.5px solid ${meta.color}40`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: meta.color }}>
-                    {(u.displayName || u.email || '?').charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: '#0f1f3d', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      {u.displayName || '—'}
-                      {isSelf && (
-                        <span style={{ fontSize: 10, background: '#dbeafe', color: '#1d4ed8', padding: '1px 6px', borderRadius: 99, fontWeight: 600 }}>
-                          {isAr ? 'أنت' : 'You'}
-                        </span>
-                      )}
-                    </div>
-                    {u.displayNameEn && u.displayNameEn !== u.displayName && (
-                      <div style={{ fontSize: 11, color: '#94a3b8' }}>{u.displayNameEn}</div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Email */}
-                <div style={{ fontSize: 12, color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'ltr', textAlign: isAr ? 'right' : 'left' }}>
-                  {u.email}
-                </div>
-
-                {/* Role dropdown */}
-                <div>
-                  <select
-                    value={u.role}
-                    disabled={isBusy || isSelf}
-                    onChange={e => handleRoleChange(u.id, e.target.value as UserRole)}
-                    title={isSelf ? (isAr ? 'لا يمكن تغيير دورك الشخصي' : 'Cannot change your own role') : ''}
-                    style={{
-                      padding: '5px 8px', borderRadius: 8, fontSize: 12, fontWeight: 600,
-                      border: `1px solid ${meta.color}40`, background: meta.bg, color: meta.color,
-                      cursor: isBusy || isSelf ? 'not-allowed' : 'pointer',
-                      appearance: 'none', WebkitAppearance: 'none', maxWidth: 170,
-                    }}>
-                    {ROLE_OPTIONS.map(r => (
-                      <option key={r.value} value={r.value} style={{ background: '#fff', color: '#0f1f3d' }}>
-                        {isAr ? r.ar : r.en}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Status */}
-                <div style={{ textAlign: 'center' }}>
-                  <span style={{ display: 'inline-block', padding: '3px 10px', borderRadius: 99, fontSize: 11, fontWeight: 600, background: isActive ? '#d1fae5' : '#f3f4f6', color: isActive ? '#059669' : '#9ca3af' }}>
-                    {isActive ? (isAr ? 'نشط' : 'Active') : (isAr ? 'موقوف' : 'Inactive')}
-                  </span>
-                </div>
-
-                {/* Action button */}
-                <div style={{ textAlign: 'center' }}>
-                  {isBusy ? (
-                    <span style={{ fontSize: 12, color: '#94a3b8' }}>⏳</span>
-                  ) : (
-                    <button
-                      disabled={isSelf}
-                      onClick={() => handleToggleActive(u.id, isActive)}
-                      title={isSelf ? (isAr ? 'لا يمكنك إيقاف حسابك' : 'Cannot deactivate yourself') : ''}
-                      style={{
-                        padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 600,
-                        border: `1px solid ${isActive ? '#fca5a5' : '#86efac'}`,
-                        background: isActive ? '#fef2f2' : '#f0fdf4',
-                        color: isActive ? '#dc2626' : '#059669',
-                        cursor: isSelf ? 'not-allowed' : 'pointer', opacity: isSelf ? 0.4 : 1,
-                      }}>
-                      {isActive ? (isAr ? 'إيقاف' : 'Deactivate') : (isAr ? 'تفعيل' : 'Activate')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── Setup link display ───────────────────────────────────────── */}
-      <div style={{ marginTop: 20, padding: '14px 18px', background: '#fafbfd', border: '1px solid #e2e8f4', borderRadius: 10, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#4a5673', marginBottom: 4 }}>
-            {isAr ? '🔗 رابط إعداد المستخدمين (شاركه مع الأعضاء الجدد)' : '🔗 User Setup Link (share with new team members)'}
-          </div>
-          <code style={{ fontSize: 12, color: '#0f1f3d', background: '#e2e8f4', padding: '3px 8px', borderRadius: 4 }}>
-            {setupLink}
-          </code>
-        </div>
-        <button
-          onClick={() => { navigator.clipboard?.writeText(setupLink); }}
-          style={S.btnOutline}>
-          {isAr ? '📋 نسخ الرابط' : '📋 Copy Link'}
-        </button>
-      </div>
-    </div>
+        <Alert tone="warn" className="mt-4" icon={<TriangleAlert className="size-4" />}>
+          <strong>{isAr ? 'خطوة مهمة قبل الإرسال: ' : 'Important step before sending: '}</strong>
+          {isAr
+            ? 'تأكد من أن المستخدم مسجّل في Firebase Console أولًا. انتقل إلى Firebase ← Authentication ← Users ← Add User وأدخل البريد الإلكتروني نفسه مع كلمة مرور مؤقتة.'
+            : 'Make sure the user is registered in Firebase Console first. Go to Firebase → Authentication → Users → Add User and enter the same email with a temporary password.'}
+        </Alert>
+      </Modal>
+    </AppShell>
   );
 }
-
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
-const S = {
-  statCard: {
-    background: '#fff', border: '1px solid #e2e8f4', borderRadius: 12,
-    padding: '16px 18px', boxShadow: '0 1px 4px rgba(15,31,61,.06)',
-  } as React.CSSProperties,
-  btnPrimary: {
-    padding: '9px 20px', fontSize: 13, fontWeight: 600,
-    background: '#0f1f3d', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer',
-  } as React.CSSProperties,
-  btnGold: {
-    padding: '9px 20px', fontSize: 13, fontWeight: 600,
-    background: '#c9983a', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer',
-    boxShadow: '0 2px 8px rgba(201,152,58,.3)', transition: 'background .15s',
-  } as React.CSSProperties,
-  btnOutline: {
-    padding: '7px 14px', fontSize: 12, fontWeight: 500,
-    background: 'transparent', color: '#4a5673', border: '1px solid #e2e8f4',
-    borderRadius: 8, cursor: 'pointer',
-  } as React.CSSProperties,
-  linkBtn: {
-    background: 'none', border: 'none', cursor: 'pointer',
-    color: '#94a3b8', fontSize: 13, padding: 0,
-  } as React.CSSProperties,
-  label: {
-    display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 6,
-  } as React.CSSProperties,
-  input: {
-    width: '100%', padding: '9px 12px', border: '1px solid #e2e8f4', borderRadius: 8,
-    fontSize: 14, color: '#0f1f3d', background: '#fff', fontFamily: 'inherit',
-    boxSizing: 'border-box' as const, transition: 'border-color .15s',
-  } as React.CSSProperties,
-};

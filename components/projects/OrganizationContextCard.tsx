@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * OrganizationContextCard — Sprint 1D
+ * OrganizationContextCard — UI v2 (logic from Sprint 1D)
  *
  * Real export names from organizationService.ts (Sprint 1B):
  *   listUniversityEntities · listVendors · listCommittees · listSLAs
@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react';
+import { Landmark, Pencil, Check, Info, TriangleAlert } from 'lucide-react';
 import type {
   Project, UniversityEntity, Committee,
   Vendor, ServiceLevelAgreement,
@@ -23,6 +24,9 @@ import {
 import { updateProjectOrganizationContext } from '@/lib/services/projectService';
 import { useFormDraft } from '@/lib/hooks/useFormDraft';
 import { DraftNotice, SaveDraftButton } from '@/components/forms/DraftControls';
+import {
+  Card, CardHead, Button, Alert, Field, FormGrid, Input, Select, FormActions, Skeleton,
+} from '@/components/nq';
 
 // ─── Delivery type options ────────────────────────────────────────────────────
 const DELIVERY_TYPES = [
@@ -134,19 +138,11 @@ function InfoRow({ labelAr, labelEn, value, isAr }: {
   labelAr: string; labelEn: string; value: string | null; isAr: boolean;
 }) {
   return (
-    <div style={{
-      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-      padding: '9px 0', borderBottom: '1px solid #f2f2f2',
-    }}>
-      <span style={{ color: '#6b7280', fontSize: 13, fontWeight: 500, flexShrink: 0, marginInlineEnd: 12 }}>
-        {isAr ? labelAr : labelEn}
-      </span>
-      <span style={{
-        color: value ? '#111827' : '#9ca3af', fontSize: 13,
-        fontStyle: value ? 'normal' : 'italic', textAlign: 'end',
-      }}>
+    <div className="flex items-center justify-between gap-3 py-2.5 text-[12.5px]">
+      <dt className="text-ink-3 shrink-0">{isAr ? labelAr : labelEn}</dt>
+      <dd className={value ? 'text-ink font-medium text-end' : 'text-ink-3 italic text-end'}>
         {value ?? (isAr ? 'غير محدد بعد' : 'Not set yet')}
-      </span>
+      </dd>
     </div>
   );
 }
@@ -158,22 +154,12 @@ function SelectField({ label, value, onChange, options, isAr }: {
   isAr: boolean;
 }) {
   return (
-    <div style={{ marginBottom: 12 }}>
-      <label style={{ display: 'block', fontSize: 12, color: '#6b7280', marginBottom: 4, fontWeight: 500 }}>
-        {label}
-      </label>
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        style={{
-          width: '100%', padding: '8px 10px', border: '1px solid #d1d5db',
-          borderRadius: 7, fontSize: 13, background: '#fff', color: '#111827', outline: 'none',
-        }}
-      >
+    <Field label={label}>
+      <Select value={value} onChange={e => onChange(e.target.value)}>
         <option value="">{isAr ? '— اختر —' : '— Select —'}</option>
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-    </div>
+      </Select>
+    </Field>
   );
 }
 
@@ -181,18 +167,9 @@ function TextField({ label, value, onChange, placeholder }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string;
 }) {
   return (
-    <div style={{ marginBottom: 12 }}>
-      <label style={{ display: 'block', fontSize: 12, color: '#6b7280', marginBottom: 4, fontWeight: 500 }}>
-        {label}
-      </label>
-      <input
-        type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
-        style={{
-          width: '100%', padding: '8px 10px', border: '1px solid #d1d5db',
-          borderRadius: 7, fontSize: 13, boxSizing: 'border-box', outline: 'none', color: '#111827',
-        }}
-      />
-    </div>
+    <Field label={label}>
+      <Input type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+    </Field>
   );
 }
 
@@ -239,7 +216,7 @@ export default function OrganizationContextCard({
       setSlas(slaList);
       setNoOrgData(ents.length === 0 && comms.length === 0 && vends.length === 0 && slaList.length === 0);
     } catch {
-      setDataError(isAr ? 'فشل تحميل البيانات التنظيمية' : 'Failed to load organization data');
+      setDataError(isAr ? 'تعذّر تحميل البيانات التنظيمية' : 'Failed to load organization data');
     } finally {
       setDataLoading(false);
     }
@@ -268,7 +245,7 @@ export default function OrganizationContextCard({
       setEditing(false);
       onUpdate?.();
     } catch {
-      setSaveError(isAr ? 'فشل الحفظ، حاول مرة أخرى' : 'Save failed, please try again');
+      setSaveError(isAr ? 'تعذّر الحفظ، يُرجى المحاولة مرة أخرى' : 'Save failed, please try again');
     } finally {
       setSaving(false);
     }
@@ -284,185 +261,157 @@ export default function OrganizationContextCard({
     setForm(f => ({ ...f, [key]: val }));
 
   return (
-    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 12, padding: 24, marginTop: 20 }}>
-
+    <Card>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-        <div>
-          <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600, color: '#111827' }}>
-            {isAr ? '🏛️ السياق التنظيمي للمشروع' : '🏛️ Project Organization Context'}
-          </h3>
-          <p style={{ margin: '3px 0 0', fontSize: 12, color: '#9ca3af' }}>
-            {isAr ? 'ربط المشروع بالهيكل التنظيمي والموارد' : 'Link project to organizational structure & resources'}
-          </p>
-        </div>
-        {!editing && !dataLoading && (
-          <button onClick={() => setEditing(true)} style={{
-            padding: '6px 14px', background: '#f9fafb', border: '1px solid #e5e7eb',
-            borderRadius: 7, fontSize: 12, cursor: 'pointer', color: '#374151', fontWeight: 500,
-          }}>
-            {isAr ? '✏️ تعديل' : '✏️ Edit'}
-          </button>
+      <CardHead
+        icon={<Landmark className="size-4" />}
+        title={isAr ? 'السياق التنظيمي للمشروع' : 'Project organization context'}
+        subtitle={isAr ? 'ربط المشروع بالهيكل التنظيمي والموارد' : 'Link the project to the organizational structure and resources'}
+        action={!editing && !dataLoading ? (
+          <Button variant="secondary" size="sm" icon={<Pencil className="size-3.5" />} onClick={() => setEditing(true)}>
+            {isAr ? 'تعديل' : 'Edit'}
+          </Button>
+        ) : undefined}
+      />
+
+      <div className="space-y-3">
+        {/* Client Engagement note */}
+        {project.projectContext === 'client_engagement' && (
+          <Alert tone="warn" icon={<Info className="size-4" />}>
+            {isAr
+              ? 'يمثّل هذا المشروع تنفيذ المنصة للجهة، ويمكن ربطه بالجهة لاحقًا دون خلطه بمشاريعها التشغيلية.'
+              : "This project represents platform implementation for the client entity and can be linked later without mixing it with the client's operational portfolio projects."}
+          </Alert>
+        )}
+
+        {/* Loading */}
+        {dataLoading && (
+          <div className="space-y-2.5 py-2" aria-busy="true" aria-label={isAr ? 'جارٍ تحميل البيانات التنظيمية…' : 'Loading organization data…'}>
+            {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-5" />)}
+          </div>
+        )}
+
+        {/* Error */}
+        {!dataLoading && dataError && (
+          <Alert tone="bad" icon={<TriangleAlert className="size-4" />}>{dataError}</Alert>
+        )}
+
+        {/* No org data */}
+        {!dataLoading && !dataError && noOrgData && (
+          <Alert tone="info" icon={<Info className="size-4" />}>
+            {isAr
+              ? 'لا توجد بيانات تنظيمية بعد. يمكنك إضافتها من مساحة مكتب إدارة المشاريع التقنية أو استيرادها لاحقًا.'
+              : 'No organization data yet. You can add it from the ICT PMO Workspace or import it later.'}
+          </Alert>
         )}
       </div>
 
-      {/* Client Engagement note */}
-      {project.projectContext === 'client_engagement' && (
-        <div style={{
-          background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: 8,
-          padding: '10px 14px', marginBottom: 16, fontSize: 12, color: '#92400e', lineHeight: 1.6,
-        }}>
-          {isAr
-            ? 'هذا المشروع يمثل تنفيذ المنصة للجهة. يمكن ربطه بالجهة لاحقاً دون خلطه بمشاريع الجهة التشغيلية.'
-            : "This project represents platform implementation for the client entity and can be linked later without mixing it with the client's operational portfolio projects."}
-        </div>
-      )}
-
-      {/* Loading */}
-      {dataLoading && (
-        <div style={{ textAlign: 'center', padding: '24px 0', color: '#9ca3af', fontSize: 13 }}>
-          {isAr ? '⏳ جارٍ تحميل البيانات التنظيمية…' : '⏳ Loading organization data…'}
-        </div>
-      )}
-
-      {/* Error */}
-      {!dataLoading && dataError && (
-        <div style={{
-          background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8,
-          padding: '10px 14px', fontSize: 12, color: '#991b1b', marginBottom: 12,
-        }}>
-          ⚠️ {dataError}
-        </div>
-      )}
-
-      {/* No org data */}
-      {!dataLoading && !dataError && noOrgData && (
-        <div style={{
-          background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: 8,
-          padding: '10px 14px', fontSize: 12, color: '#6b7280', marginBottom: 16, lineHeight: 1.6,
-        }}>
-          ℹ️{' '}
-          {isAr
-            ? 'لا توجد بيانات تنظيمية بعد. يمكنك إضافتها من مساحة PMO التقنية أو استيرادها لاحقاً.'
-            : 'No organization data yet. You can add it from the ICT PMO Workspace or import it later.'}
-        </div>
-      )}
-
       {/* VIEW */}
       {!editing && !dataLoading && (
-        <div>
-          <InfoRow isAr={isAr} labelAr="الجهة التنظيمية المرتبطة" labelEn="Linked Organization Entity"
+        <dl className="divide-y divide-line mt-1">
+          <InfoRow isAr={isAr} labelAr="الجهة التنظيمية المرتبطة" labelEn="Linked organization entity"
             value={resolveEntityName(entities,   project.organizationEntityId  ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="الجهة الطالبة"             labelEn="Requesting Entity"
+          <InfoRow isAr={isAr} labelAr="الجهة الطالبة"             labelEn="Requesting entity"
             value={resolveEntityName(entities,   project.requestingEntityId    ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="الإدارة المالكة"            labelEn="Owning Department"
+          <InfoRow isAr={isAr} labelAr="الإدارة المالكة"            labelEn="Owning department"
             value={resolveEntityName(entities,   project.owningDepartmentId    ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="الإدارة المنفِّذة"           labelEn="Executing Department"
+          <InfoRow isAr={isAr} labelAr="الإدارة المنفِّذة"           labelEn="Executing department"
             value={resolveEntityName(entities,   project.executingDepartmentId ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="نوع التسليم"                labelEn="Delivery Type"
+          <InfoRow isAr={isAr} labelAr="نوع التسليم"                labelEn="Delivery type"
             value={resolveDeliveryLabel((project.deliveryType as unknown as string) ?? '', lang)} />
           <InfoRow isAr={isAr} labelAr="المورد"                     labelEn="Vendor"
             value={resolveVendorName(vendors,    project.vendorId    ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="سياسة مستوى الخدمة (SLA)"  labelEn="SLA Policy"
+          <InfoRow isAr={isAr} labelAr="اتفاقية مستوى الخدمة (SLA)" labelEn="SLA policy"
             value={resolveSlaTitle(slas,         project.slaId       ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="لجنة التوجيه"               labelEn="Steering Committee"
+          <InfoRow isAr={isAr} labelAr="اللجنة التوجيهية"           labelEn="Steering committee"
             value={resolveCommitteeName(committees, project.steeringCommitteeId   ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="لجنة الحوكمة"              labelEn="Governance Committee"
+          <InfoRow isAr={isAr} labelAr="لجنة الحوكمة"              labelEn="Governance committee"
             value={resolveCommitteeName(committees, project.governanceCommitteeId ?? '', lang)} />
-          <InfoRow isAr={isAr} labelAr="مالك المشروع"              labelEn="Project Owner"
+          <InfoRow isAr={isAr} labelAr="مالك المشروع"              labelEn="Project owner"
             value={project.projectOwnerId   || null} />
-          <InfoRow isAr={isAr} labelAr="نقطة الاتصال"              labelEn="Point of Contact"
+          <InfoRow isAr={isAr} labelAr="نقطة الاتصال"              labelEn="Point of contact"
             value={project.pointOfContactId || null} />
-        </div>
+        </dl>
       )}
 
       {/* EDIT */}
       {editing && !dataLoading && (
-        <div>
+        <div className="mt-2">
           <DraftNotice draft={draft} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'الجهة التنظيمية المرتبطة' : 'Linked Organization Entity'}
-            value={form.organizationEntityId}
-            onChange={v => set('organizationEntityId', v)}
-            options={entityOpts(entities, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'الجهة الطالبة' : 'Requesting Entity'}
-            value={form.requestingEntityId}
-            onChange={v => set('requestingEntityId', v)}
-            options={entityOpts(entities, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'الإدارة المالكة' : 'Owning Department'}
-            value={form.owningDepartmentId}
-            onChange={v => set('owningDepartmentId', v)}
-            options={entityOpts(entities, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'الإدارة المنفِّذة' : 'Executing Department'}
-            value={form.executingDepartmentId}
-            onChange={v => set('executingDepartmentId', v)}
-            options={entityOpts(entities, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'نوع التسليم' : 'Delivery Type'}
-            value={form.deliveryType}
-            onChange={v => set('deliveryType', v as DeliveryTypeValue | '')}
-            options={DELIVERY_TYPES.map(d => ({ value: d.value, label: isAr ? d.labelAr : d.labelEn }))} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'المورد' : 'Vendor'}
-            value={form.vendorId}
-            onChange={v => set('vendorId', v)}
-            options={vendorOpts(vendors, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'سياسة مستوى الخدمة (SLA)' : 'SLA Policy'}
-            value={form.slaId}
-            onChange={v => set('slaId', v)}
-            options={slaOpts(slas, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'لجنة التوجيه' : 'Steering Committee'}
-            value={form.steeringCommitteeId}
-            onChange={v => set('steeringCommitteeId', v)}
-            options={committeeOpts(committees, lang)} />
-          <SelectField isAr={isAr}
-            label={isAr ? 'لجنة الحوكمة' : 'Governance Committee'}
-            value={form.governanceCommitteeId}
-            onChange={v => set('governanceCommitteeId', v)}
-            options={committeeOpts(committees, lang)} />
-          <TextField
-            label={isAr ? 'مالك المشروع (User ID)' : 'Project Owner (User ID)'}
-            value={form.projectOwnerId}
-            onChange={v => set('projectOwnerId', v)}
-            placeholder={isAr ? 'أدخل معرف المستخدم' : 'Enter user ID'} />
-          <TextField
-            label={isAr ? 'نقطة الاتصال (User ID)' : 'Point of Contact (User ID)'}
-            value={form.pointOfContactId}
-            onChange={v => set('pointOfContactId', v)}
-            placeholder={isAr ? 'أدخل معرف المستخدم' : 'Enter user ID'} />
+          <FormGrid>
+            <SelectField isAr={isAr}
+              label={isAr ? 'الجهة التنظيمية المرتبطة' : 'Linked organization entity'}
+              value={form.organizationEntityId}
+              onChange={v => set('organizationEntityId', v)}
+              options={entityOpts(entities, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'الجهة الطالبة' : 'Requesting entity'}
+              value={form.requestingEntityId}
+              onChange={v => set('requestingEntityId', v)}
+              options={entityOpts(entities, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'الإدارة المالكة' : 'Owning department'}
+              value={form.owningDepartmentId}
+              onChange={v => set('owningDepartmentId', v)}
+              options={entityOpts(entities, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'الإدارة المنفِّذة' : 'Executing department'}
+              value={form.executingDepartmentId}
+              onChange={v => set('executingDepartmentId', v)}
+              options={entityOpts(entities, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'نوع التسليم' : 'Delivery type'}
+              value={form.deliveryType}
+              onChange={v => set('deliveryType', v as DeliveryTypeValue | '')}
+              options={DELIVERY_TYPES.map(d => ({ value: d.value, label: isAr ? d.labelAr : d.labelEn }))} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'المورد' : 'Vendor'}
+              value={form.vendorId}
+              onChange={v => set('vendorId', v)}
+              options={vendorOpts(vendors, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'اتفاقية مستوى الخدمة (SLA)' : 'SLA policy'}
+              value={form.slaId}
+              onChange={v => set('slaId', v)}
+              options={slaOpts(slas, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'اللجنة التوجيهية' : 'Steering committee'}
+              value={form.steeringCommitteeId}
+              onChange={v => set('steeringCommitteeId', v)}
+              options={committeeOpts(committees, lang)} />
+            <SelectField isAr={isAr}
+              label={isAr ? 'لجنة الحوكمة' : 'Governance committee'}
+              value={form.governanceCommitteeId}
+              onChange={v => set('governanceCommitteeId', v)}
+              options={committeeOpts(committees, lang)} />
+            <TextField
+              label={isAr ? 'مالك المشروع (معرّف المستخدم)' : 'Project owner (user ID)'}
+              value={form.projectOwnerId}
+              onChange={v => set('projectOwnerId', v)}
+              placeholder={isAr ? 'أدخل معرّف المستخدم' : 'Enter user ID'} />
+            <TextField
+              label={isAr ? 'نقطة الاتصال (معرّف المستخدم)' : 'Point of contact (user ID)'}
+              value={form.pointOfContactId}
+              onChange={v => set('pointOfContactId', v)}
+              placeholder={isAr ? 'أدخل معرّف المستخدم' : 'Enter user ID'} />
+          </FormGrid>
 
           {saveError && (
-            <div style={{
-              background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 7,
-              padding: '8px 12px', fontSize: 12, color: '#991b1b', marginBottom: 12,
-            }}>
-              ⚠️ {saveError}
-            </div>
+            <Alert tone="bad" icon={<TriangleAlert className="size-4" />} className="mt-4">{saveError}</Alert>
           )}
 
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <FormActions>
             <SaveDraftButton draft={draft} />
-            <button onClick={handleCancel} disabled={saving} style={{
-              padding: '8px 18px', background: '#f9fafb', border: '1px solid #e5e7eb',
-              borderRadius: 7, fontSize: 13, cursor: 'pointer', color: '#374151', fontWeight: 500,
-            }}>
+            <div className="flex-1" />
+            <Button variant="secondary" onClick={handleCancel} disabled={saving}>
               {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button onClick={handleSave} disabled={saving} style={{
-              padding: '8px 20px', background: saving ? '#9ca3af' : '#1a1a2e',
-              border: 'none', borderRadius: 7, fontSize: 13,
-              cursor: saving ? 'not-allowed' : 'pointer', color: '#fff', fontWeight: 500,
-            }}>
-              {saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? '💾 حفظ' : '💾 Save')}
-            </button>
-          </div>
+            </Button>
+            <Button onClick={handleSave} loading={saving} icon={<Check className="size-4" />}>
+              {saving ? (isAr ? 'جارٍ الحفظ…' : 'Saving…') : (isAr ? 'حفظ' : 'Save')}
+            </Button>
+          </FormActions>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
