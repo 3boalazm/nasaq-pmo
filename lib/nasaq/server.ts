@@ -8,10 +8,27 @@
  */
 export const NASAQ_SOURCE = 'nasaq-pmo';
 
-export const NASAQ_URL = (process.env.NASAQ_API_URL || 'https://ai-dos.vercel.app').replace(/\/+$/, '');
+const PRODUCTION_ENGINE_URL = 'https://ai-dos.vercel.app';
 
-export function nasaqConfigured(): boolean {
-  return Boolean(process.env.NASAQ_API_KEY);
+type Env = Record<string, string | undefined>;
+
+/**
+ * Where the engine is. NASAQ_API_URL when it is set. Without it, the production
+ * engine — but only for the production deployment (VERCEL_ENV). A preview build
+ * or a developer's machine gets no address at all rather than production's:
+ * anything that is not production has to be pointed somewhere on purpose.
+ */
+export function resolveNasaqUrl(env: Env = process.env): string {
+  const explicit = (env.NASAQ_API_URL || '').trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
+  return env.VERCEL_ENV === 'production' ? PRODUCTION_ENGINE_URL : '';
+}
+
+export const NASAQ_URL = resolveNasaqUrl();
+
+/** A key and an address. Either one missing and every engine route answers "not configured". */
+export function nasaqConfigured(env: Env = process.env): boolean {
+  return Boolean(env.NASAQ_API_KEY) && Boolean(resolveNasaqUrl(env));
 }
 
 export interface NasaqSummary {

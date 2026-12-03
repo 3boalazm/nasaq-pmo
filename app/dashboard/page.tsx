@@ -28,7 +28,7 @@ import {
   Card, CardHead, Chip, Button, Stagger, Rise, KpiCard, HeadlineStats, DateChip, PageSkeleton, ErrorState,
   PillBars, Gauge, Legend, GlowTile, BriefCard, ApprovalCard, Agenda, Checklist, NextUpCard, QuickActions,
   EntityMap, BudgetCard, SplitProgress, AgentCard, Feed, AskBar, HeroBanner, StatusChip, CountUp,
-  PROJECT_STATUS, RAG, DELIVERABLE_STATUS, C, tx, toDate, fmtNum, fmtMoney, relDays, daysUntil, cn, useLoad,
+  PROJECT_STATUS, RAG, DELIVERABLE_STATUS, C, tx, toDate, fmtNum, fmtBudget, relDays, daysUntil, cn, useLoad,
   type AgendaItem, type MapNode, type FeedItem, type Lang,
 } from '@/components/nq';
 
@@ -82,7 +82,7 @@ function Home({ data, lang, name, orgId, userId }: { data: Bundle; lang: Lang; n
   const [actions, setActions] = useState(data.actions);
   const [bannerOff, setBannerOff] = useState(() => { try { return localStorage.getItem('nq_home_banner') === '0'; } catch { return false; } });
 
-  const money = (n: number) => fmtMoney(n, lang);
+  const money = (n: number) => fmtBudget(n, lang);
   const pName = (id?: string) => { const p = projects.find(x => x.id === id); return p ? tx(p.name, lang) : ''; };
 
   /* ── numbers ── */

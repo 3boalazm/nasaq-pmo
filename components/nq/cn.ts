@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { budgetToMajor } from '@/lib/optimization/money';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -45,6 +46,15 @@ export function fmtMoney(n: number | undefined | null, lang: Lang) {
   const unit = abs >= 1e9 ? [1e9, 'B', 'مليار'] : abs >= 1e6 ? [1e6, 'M', 'مليون'] : abs >= 1e3 ? [1e3, 'K', 'ألف'] : [1, '', ''];
   const v = (n / (unit[0] as number)).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { maximumFractionDigits: 1 });
   return lang === 'ar' ? `${v} ${unit[2]}`.trim() : `${v}${unit[1]}`;
+}
+
+/**
+ * A project's budget or cost, or a sum of them, as money. The field is stored in
+ * millions (lib/optimization/money.ts), so it is converted before it is
+ * formatted: 4.35 → "4.4M" / "4.4 مليون", not "4.4".
+ */
+export function fmtBudget(budget: number | undefined | null, lang: Lang) {
+  return fmtMoney(budgetToMajor(budget), lang);
 }
 
 export function daysUntil(v: unknown): number | null {

@@ -70,6 +70,39 @@ const cases = [
     { "users/u1": profile({}) }, { email: "a@x.com", orgId: "org1", role: "consultant" }],
 ];
 
+// ---- optimization runs and profiles: readable by the three management roles
+// of the same organization, written by nobody (Admin SDK only).
+const ADMIN_ROLES = ["platform_admin", "org_admin", "pmo_director"];
+const OTHER_ROLES = ["consultant", "project_manager", "team_member", "project_sponsor", "client_executive", "client_stakeholder"];
+const as = (role, extra) => ({ "users/u1": profile(Object.assign({ role }, extra)) });
+const run = (orgId) => ({ orgId, status: "awaiting_approval", snapshotHash: "sha256:x" });
+for (const col of ["optimizationRuns", "optimizationProfiles"]) {
+  for (const role of ADMIN_ROLES) {
+    cases.push([`${col}: ${role} reads own org`, "ALLOW", { auth: me("u1", "a@x.com"), method: "get", path: doc(`${col}/r1`) }, as(role), run("org1")]);
+    cases.push([`${col}: ${role} reads another org`, "DENY", { auth: me("u1", "a@x.com"), method: "get", path: doc(`${col}/r1`) }, as(role), run("org2")]);
+    cases.push([`${col}: ${role} lists own org`, "ALLOW", { auth: me("u1", "a@x.com"), method: "list", path: doc(`${col}/r1`) }, as(role), run("org1")]);
+    cases.push([`${col}: ${role} creates`, "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc(`${col}/r9`), resource: { data: run("org1") } }, as(role)]);
+    cases.push([`${col}: ${role} approves from the browser`, "DENY", { auth: me("u1", "a@x.com"), method: "update", path: doc(`${col}/r1`),
+      resource: { data: Object.assign(run("org1"), { status: "approved" }) } }, as(role), run("org1")]);
+    cases.push([`${col}: ${role} deletes`, "DENY", { auth: me("u1", "a@x.com"), method: "delete", path: doc(`${col}/r1`) }, as(role), run("org1")]);
+  }
+  for (const role of OTHER_ROLES) {
+    cases.push([`${col}: ${role} reads own org`, "DENY", { auth: me("u1", "a@x.com"), method: "get", path: doc(`${col}/r1`) }, as(role), run("org1")]);
+    cases.push([`${col}: ${role} writes`, "DENY", { auth: me("u1", "a@x.com"), method: "update", path: doc(`${col}/r1`),
+      resource: { data: Object.assign(run("org1"), { status: "approved" }) } }, as(role), run("org1")]);
+  }
+  cases.push([`${col}: inactive org_admin reads own org`, "DENY", { auth: me("u1", "a@x.com"), method: "get", path: doc(`${col}/r1`) }, as("org_admin", { isActive: false }), run("org1")]);
+  cases.push([`${col}: signed in without a profile`, "DENY", { auth: me("u1", "a@x.com"), method: "get", path: doc(`${col}/r1`) }, { "users/u1": null }, run("org1")]);
+  cases.push([`${col}: not signed in`, "DENY", { method: "get", path: doc(`${col}/r1`) }, {}, run("org1")]);
+}
+for (const sub of ["events/e1", "audit/a1"]) {
+  for (const role of ADMIN_ROLES) {
+    cases.push([`run ${sub}: ${role} reads`, "DENY", { auth: me("u1", "a@x.com"), method: "get", path: doc(`optimizationRuns/r1/${sub}`) }, as(role), { orgId: "org1" }]);
+    cases.push([`run ${sub}: ${role} writes`, "DENY", { auth: me("u1", "a@x.com"), method: "create", path: doc(`optimizationRuns/r1/${sub}`),
+      resource: { data: { orgId: "org1" } } }, as(role)]);
+  }
+}
+
 (async () => {
   const acct = ft("auth").getGlobalDefaultAccount();
   await requireAuth({ project: PROJECT, user: acct.user, tokens: acct.tokens });

@@ -612,7 +612,10 @@ export interface Project extends AuditFields {
   projectManagerId?: string;
 
   // ── Financial ──
+  /** A decimal in MILLIONS of the currency (lib/optimization/money.ts). */
   budget?:     number;
+  /** ISO 4217. Absent on projects created before it existed; a run then needs the organization to confirm one currency. */
+  budgetCurrency?: string;
   actualCost?: number;
 
   // ── Portfolio classification ──

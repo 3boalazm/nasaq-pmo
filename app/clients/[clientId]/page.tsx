@@ -38,7 +38,7 @@ import {
   JourneyStepper, Feed, DataTable, EmptyState, ErrorState, PageSkeleton, Modal, Field, FormGrid, Input, Select, Textarea,
   Toggle, Alert, Avatar, RulerBar,
   CLIENT_STATUS, RAG, PROJECT_STATUS, PRIORITY, GOAL_STATUS, REPORT_STATUS,
-  tx, toDate, fmtDate, fmtMoney, fmtNum, relDays, daysUntil, cn, motion, EASE,
+  tx, toDate, fmtDate, fmtBudget, fmtNum, relDays, daysUntil, cn, motion, EASE,
   type Column, type FeedItem, type Lang, type StatusMeta, type Tone,
 } from '@/components/nq';
 
@@ -463,7 +463,7 @@ function ClientView({
               sub={lastReport ? <StatusChip map={REPORT_STATUS} value={lastReport.status} lang={lang} size="xs" /> : (isAr ? 'لم يصدر أي تقرير بعد' : 'No report issued yet')}
               onClick={lastReport ? () => go(`/reports/${lastReport.id}`) : undefined} />
             <KpiTile icon={<Wallet className="size-4" />} label={isAr ? 'ميزانية المشاريع' : 'Project budget'}
-              value={budgets.length ? fmtMoney(budget, lang) : '—'} unit={budgets.length ? (isAr ? 'ر.س' : 'SAR') : undefined}
+              value={budgets.length ? fmtBudget(budget, lang) : '—'} unit={budgets.length ? (isAr ? 'ر.س' : 'SAR') : undefined}
               sub={budgets.length
                 ? (spent > 0 ? (isAr ? `المصروف ${fmtNum(Math.round((spent / budget) * 100), lang)}%` : `${Math.round((spent / budget) * 100)}% spent`) : (isAr ? `${fmtNum(budgets.length, lang)} مشروع بميزانية محددة` : `${budgets.length} budgeted project(s)`))
                 : (isAr ? 'لم تُحدَّد ميزانيات للمشاريع' : 'No project budgets set')} />
