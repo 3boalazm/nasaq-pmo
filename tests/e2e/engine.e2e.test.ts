@@ -18,7 +18,7 @@
  * Postgres, the security rules, two deployed systems talking, and hosting limits.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createServer as createSocket, type AddressInfo } from 'node:net';
@@ -28,6 +28,7 @@ import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import input from '../fixtures/optimization/portfolio-01.input.json';
 import golden from '../fixtures/optimization/portfolio-01.snapshot.json';
+import { resultHashOf } from '@/lib/optimization/result';
 import { readRun } from '@/lib/optimization/stored';
 import type { OptimizationRun } from '@/lib/optimization/types';
 import { candidateValue, readResult } from '@/lib/optimization/view';
@@ -65,7 +66,13 @@ interface Delivery { headers: Record<string, string>; body: string; status: numb
 interface Running { base: string; process: ChildProcess; log: () => string }
 
 const realFetch = globalThis.fetch;
-const net = { base: '', loseNextAnswer: false };
+const net = {
+  base: '', loseNextAnswer: false,
+  /** take the engine's events without handing them to the receiver, so a test can deliver them itself */
+  holdEvents: false,
+  /** changes the engine's record of a run on its way here */
+  tamper: null as null | ((record: Record<string, any>) => void),
+};
 const deliveries: Delivery[] = [];
 const engines: Running[] = [];
 let routes: Routes;
@@ -75,6 +82,7 @@ let workdir: string;
 let main: Running;
 let silent: Running;
 let broken: Running;
+let slow: Running;
 
 const freePort = () => new Promise<number>((resolve, reject) => {
   const s = createSocket();
@@ -90,6 +98,11 @@ async function listen(): Promise<{ server: Server; origin: string }> {
     req.on('end', async () => {
       const body = Buffer.concat(chunks).toString('utf8');
       const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, String(v)]));
+      if (net.holdEvents) {
+        deliveries.push({ headers, body, status: 200 });
+        res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+        return;
+      }
       try {
         const answer = await routes.events(new NextRequest(`http://127.0.0.1${req.url}`, { method: 'POST', headers, body }));
         deliveries.push({ headers, body, status: answer.status });
@@ -200,6 +213,52 @@ function checkSelection(run: OptimizationRun) {
   return result;
 }
 
+/** An event as the engine would sign it, handed to the receiver route. */
+async function deliver(event: Doc): Promise<Reply> {
+  const body = JSON.stringify(event);
+  const ts = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', WEBHOOK_SECRET).update(`${ts}.${body}`).digest('hex');
+  return read(await routes.events(new NextRequest('http://127.0.0.1/api/nasaq/events', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-nasaq-timestamp': ts, 'x-nasaq-signature': signature }, body,
+  })));
+}
+
+const auditOf = (id: string) => Array.from(mem.docs.entries()).filter(([k]) => k.startsWith(`optimizationRuns/${id}/audit/`)).map(([, v]) => v);
+
+/** A run whose answer was lost and whose events are in `deliveries`, not yet handed to the receiver. */
+async function solvedUnheard(): Promise<OptimizationRun> {
+  net.holdEvents = true;
+  net.loseNextAnswer = true;
+  const r = await start({ inputs: INPUTS });
+  net.holdEvents = false;
+  const run = stored(r.body.runId);
+  expect(run.status).toBe('validating');
+  expect(deliveries.length).toBeGreaterThanOrEqual(3);
+  return run;
+}
+
+/**
+ * A portfolio CP-SAT does not prove optimal in one second: cost follows value
+ * closely over a large fixed part, and the candidates exclude each other in pairs.
+ */
+function hardPortfolio(candidates: number) {
+  let seed = 7;
+  const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const id = (i: number) => `h${String(i).padStart(3, '0')}`;
+  let total = 0;
+  const projects: ({ id: string } & Doc)[] = Array.from({ length: candidates }, (_, i) => {
+    const score = 1000 + next(9000);
+    const cost = score * 10_000 + 100_000_000;
+    total += cost;
+    return { id: id(i), ref: `HARD-${i}`, status: 'planned', budget: cost / 100_000_000, budgetCurrency: 'SAR', strategicScore: { overall: score / 100 } };
+  });
+  const pairs = Array.from({ length: Math.floor(candidates / 2) }, (_, i) => [id(2 * i), id(2 * i + 1)]);
+  return {
+    projects,
+    inputs: { currency: 'SAR', budgetCapMinor: Math.floor(total / 2), objective: { mode: 'overall_only' }, mandatory: [], leftOut: [], mutuallyExclusive: pairs, timeLimitS: 1 },
+  };
+}
+
 // ── a portfolio of realistic size ────────────────────────────────────────────
 
 function largePortfolio(candidates: number, commitments: number) {
@@ -229,7 +288,12 @@ describe.skipIf(!REPO || !PYTHON)('end to end: this app and a local AI-DOS', () 
       const lose = net.loseNextAnswer;
       net.loseNextAnswer = false;
       const answer = await realFetch(net.base + target.slice(ENGINE.length), init);
-      if (!lose) return answer;
+      if (!lose) {
+        if (!net.tamper) return answer;
+        const record = await answer.json();
+        if (record && record.result) net.tamper(record);
+        return new Response(JSON.stringify(record), { status: answer.status, headers: { 'content-type': 'application/json' } });
+      }
       await answer.text();                                       // the engine finished; the answer never arrived
       throw new TypeError('the connection dropped');
     });
@@ -239,10 +303,12 @@ describe.skipIf(!REPO || !PYTHON)('end to end: this app and a local AI-DOS', () 
     workdir = mkdtempSync(path.join(tmpdir(), 'nasaq-e2e-'));
     const listening = await listen();
     receiver = listening.server;
-    for (const [name, origin, flags] of [['main', listening.origin, []], ['silent', '', []], ['broken', '', ['--no-solver']]] as const) {
+    for (const [name, origin, flags] of [
+      ['main', listening.origin, []], ['silent', '', []], ['broken', '', ['--no-solver']], ['slow', listening.origin, ['--slow-solver']],
+    ] as const) {
       engines.push(await startEngine(name, origin, ...flags));
     }
-    [main, silent, broken] = engines;
+    [main, silent, broken, slow] = engines;
   }, 200_000);
 
   afterAll(async () => {
@@ -261,7 +327,10 @@ describe.skipIf(!REPO || !PYTHON)('end to end: this app and a local AI-DOS', () 
   beforeEach(() => {
     net.base = main.base;
     net.loseNextAnswer = false;
+    net.holdEvents = false;
+    net.tamper = null;
     deliveries.length = 0;
+    vi.useRealTimers();
     newOrg();
   });
 
@@ -451,6 +520,135 @@ describe.skipIf(!REPO || !PYTHON)('end to end: this app and a local AI-DOS', () 
     expect((await decide(run.id, approval(run), who.stranger)).status).toBe(404);
     expect((await engineRecord(run.id, `${org}-other`)).status).toBe(404);
     expect((await realFetch(`${main.base}/api/pmo/optimization-runs/${run.id}?org_id=${org}`)).status).toBe(401);
+  });
+
+  // ── delivery that goes wrong ───────────────────────────────────────────────
+
+  it('reaches the same state when the engine\'s events arrive in the wrong order', { timeout: 60_000 }, async () => {
+    const run = await solvedUnheard();
+    const events = deliveries.map(d => JSON.parse(d.body) as Doc);
+    for (const event of [...events].reverse()) expect((await deliver(event)).status).toBe(200);
+    for (const event of events) expect((await deliver(event)).body.duplicate).toBe(true);
+    const seen = await get(run.id);
+    expect(seen.body.run.status).toBe('awaiting_approval');
+    checkSelection(stored(run.id));
+    const moves = auditOf(run.id).filter(a => a.from !== a.to).map(a => a.to);
+    expect(new Set(moves).size).toBe(moves.length);                     // no state entered twice
+  });
+
+  it('changes nothing for an event, correctly signed, about another organization or another snapshot', { timeout: 60_000 }, async () => {
+    const run = await solvedUnheard();
+    const ready = deliveries.map(d => JSON.parse(d.body) as Doc).find(e => e.event === 'optimization.result_ready')!;
+    const before = JSON.stringify(mem.docs.get(`optimizationRuns/${run.id}`));
+    const otherOrg = await deliver({ ...ready, org_id: `${org}-other` });
+    expect(otherOrg).toMatchObject({ status: 409, body: { error: 'org_mismatch' } });
+    const otherSnapshot = await deliver({ ...ready, snapshot_hash: `sha256:${'1'.repeat(64)}` });
+    expect(otherSnapshot).toMatchObject({ status: 409, body: { error: 'snapshot_mismatch' } });
+    expect(JSON.stringify(mem.docs.get(`optimizationRuns/${run.id}`))).toBe(before);
+    expect(auditOf(run.id).map(a => a.action)).toEqual(expect.arrayContaining(['event.org_mismatch', 'event.snapshot_mismatch']));
+  });
+
+  // ── a result that is not what it says ──────────────────────────────────────
+
+  it('stores nothing of a result changed on its way after the engine announced it', { timeout: 60_000 }, async () => {
+    net.tamper = (record) => { record.result.selected = record.result.selected.slice(1); };
+    const r = await start({ inputs: INPUTS });
+    net.tamper = null;
+    const run = stored(r.body.run.id);
+    expect(run).toMatchObject({ status: 'failed', reason: 'result_rejected', result: null });
+    expect((await decide(run.id, { outcome: 'approved', resultHash: run.resultHash ?? 'none' })).status).toBe(409);
+    expect((await apply(run.id)).status).toBe(409);
+    expect((await engineRecord(run.id)).body.status).toBe('awaiting_decision');
+  });
+
+  it('refuses a selection that breaks the snapshot, however consistently it is hashed', { timeout: 60_000 }, async () => {
+    net.base = silent.base;
+    net.loseNextAnswer = true;
+    const lost = await start({ inputs: INPUTS });
+    const frozen = stored(lost.body.runId).snapshot!;
+    net.tamper = (record) => {
+      record.result.selected = frozen.candidates.map(c => c.project_id);  // everything: over the cap and the exclusions
+      record.result.result_hash = resultHashOf(record.result);
+      record.result_hash = record.result.result_hash;
+    };
+    const seen = await get(lost.body.runId);
+    net.tamper = null;
+    expect(seen.body.run).toMatchObject({ status: 'failed', reason: 'result_rejected', result: null });
+    expect(stored(lost.body.runId).failure!.reason).toMatch(/^selection_/);
+  });
+
+  // ── a decision that does not arrive ────────────────────────────────────────
+
+  it('claims no approval the engine has not taken, and gives the decision back after a while', { timeout: 60_000 }, async () => {
+    const run = await solved();
+    net.base = NOWHERE;
+    const r = await decide(run.id, approval(run));
+    expect(r).toMatchObject({ status: 503, body: { error: 'engine_unreachable', run: { status: 'awaiting_approval' } } });
+    expect(stored(run.id).pendingDecision).toMatchObject({ outcome: 'approved', by: who.director });
+    expect((await apply(run.id)).status).toBe(409);
+    net.base = main.base;
+    expect((await engineRecord(run.id)).body.status).toBe('awaiting_decision');
+    expect((await decide(run.id, approval(run))).body.error).toBe('decision_in_progress');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 180_000);
+    const later = await get(run.id);
+    vi.useRealTimers();
+    expect(later.body.run).toMatchObject({ status: 'awaiting_approval', pendingDecision: null });
+    expect((await decide(run.id, approval(run))).body.run.status).toBe('approved');
+  });
+
+  it('adopts a decision the engine took when only its answer was lost', { timeout: 60_000 }, async () => {
+    const run = await solved();
+    net.loseNextAnswer = true;
+    const r = await decide(run.id, approval(run));
+    expect(r.status).toBe(503);
+    const seen = await get(run.id);
+    expect(seen.body.run).toMatchObject({ status: 'approved', decision: { outcome: 'approved', by: who.director }, pendingDecision: null });
+    expect(auditOf(run.id).filter(a => a.to === 'approved' && a.from === 'awaiting_approval')).toHaveLength(1);
+  });
+
+  // ── cancelling while the engine is solving ─────────────────────────────────
+
+  it('cancels a run while it is being solved, and keeps nothing of the solve that finishes after', { timeout: 90_000 }, async () => {
+    net.base = slow.base;
+    const sending = start({ inputs: INPUTS });
+    const mine = () => Array.from(mem.docs.entries()).find(([k, v]) => k.split('/').length === 2 && k.startsWith('optimizationRuns/') && v.orgId === org);
+    const until = Date.now() + 30_000;
+    let id = '';
+    while (Date.now() < until) {
+      const found = mine();
+      if (found) {
+        id = found[0].split('/')[1];
+        if ((await engineRecord(id, org, slow)).body.status === 'running') break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    expect((await engineRecord(id, org, slow)).body.status, slow.log()).toBe('running');
+    const cancelled = await cancel(id);
+    expect(cancelled.body.run?.status, JSON.stringify(cancelled.body).slice(0, 500)).toBe('cancelled');
+    await sending;                                                       // the solve ends after the cancel
+    expect(stored(id)).toMatchObject({ status: 'cancelled', result: null, resultHash: null });
+    const held = await engineRecord(id, org, slow);
+    expect(held.body).toMatchObject({ status: 'cancelled', result: null });
+    expect((await get(id)).body.run).toMatchObject({ status: 'cancelled', result: null });
+  });
+
+  // ── a plan that is not proven best ─────────────────────────────────────────
+
+  it('shows a plan the solver did not prove optimal as that, and takes an approval only with the acknowledgement', { timeout: 120_000 }, async () => {
+    const hard = hardPortfolio(300);
+    newOrg(hard.projects);
+    const run = await solved(hard.inputs);
+    expect(run.solverStatus).toBe('FEASIBLE');
+    const result = checkSelection(run);
+    expect((run.result!.best_bound as number)).toBeGreaterThan(result.objectiveValue!);
+    const silentApproval = await decide(run.id, { ...approval(run), acknowledgedNotOptimal: false });
+    expect(silentApproval).toMatchObject({ status: 422, body: { error: 'acknowledgement_required' } });
+    expect((await engineRecord(run.id)).body.status).toBe('awaiting_decision');
+    expect((await decide(run.id, approval(run))).body.run.status).toBe('approved');
+    expect((await engineRecord(run.id)).body.decision.acknowledged_not_optimal).toBe(true);
+    expect((await apply(run.id)).body.run.status).toBe('applied');
   });
 
   // ── size ───────────────────────────────────────────────────────────────────
