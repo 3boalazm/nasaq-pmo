@@ -1,0 +1,163 @@
+{
+  "note": "portfolio-01 with every candidate mandatory and a cap that cannot hold them: no plan exists. The snapshot, its hash and the engine's INFEASIBLE result. Invented projects.",
+  "run_id": "run-golden-02",
+  "org_id": "org-fixture",
+  "snapshot": {
+    "schema_version": "1.0",
+    "kind": "portfolio_selection",
+    "currency": "SAR",
+    "budget_cap_minor": 1100000000,
+    "objective": {
+      "mode": "weighted_dimensions",
+      "score_scale": 100,
+      "weights": {
+        "business_value": 25,
+        "innovation_impact": 15,
+        "risk_reduction": 20,
+        "strategic_alignment": 40
+      }
+    },
+    "candidates": [
+      {
+        "project_id": "p_a1",
+        "ref": "PRJ-001",
+        "cost_minor": 435000000,
+        "scores": {
+          "business_value": 7000,
+          "innovation_impact": 8800,
+          "risk_reduction": 4000,
+          "strategic_alignment": 9500
+        },
+        "mandatory": true,
+        "depends_on": []
+      },
+      {
+        "project_id": "p_b2",
+        "ref": "PRJ-002",
+        "cost_minor": 1250000000,
+        "scores": {
+          "business_value": 6600,
+          "innovation_impact": 6000,
+          "risk_reduction": 5525,
+          "strategic_alignment": 8050
+        },
+        "mandatory": true,
+        "depends_on": [
+          "p_a1",
+          "p_run"
+        ]
+      },
+      {
+        "project_id": "p_c3",
+        "ref": "PRJ-003",
+        "cost_minor": 30000000,
+        "scores": {
+          "business_value": 10000,
+          "innovation_impact": 7200,
+          "risk_reduction": 0,
+          "strategic_alignment": 5000
+        },
+        "mandatory": true,
+        "depends_on": []
+      },
+      {
+        "project_id": "p_d4",
+        "ref": "PRJ-004",
+        "cost_minor": 700000000,
+        "scores": {
+          "business_value": 8900,
+          "innovation_impact": 6400,
+          "risk_reduction": 7700,
+          "strategic_alignment": 9100
+        },
+        "mandatory": true,
+        "depends_on": [
+          "p_c3"
+        ]
+      }
+    ],
+    "commitments": [
+      {
+        "project_id": "p_hold",
+        "ref": "PRJ-011",
+        "cost_minor": 100500000
+      },
+      {
+        "project_id": "p_late",
+        "ref": "PRJ-012",
+        "cost_minor": 300000000
+      },
+      {
+        "project_id": "p_run",
+        "ref": "PRJ-010",
+        "cost_minor": 620000000
+      }
+    ],
+    "constraints": {
+      "max_selected": null,
+      "mutually_exclusive": [
+        [
+          "p_b2",
+          "p_d4"
+        ]
+      ]
+    },
+    "solver": {
+      "time_limit_s": 30,
+      "random_seed": 0,
+      "num_workers": 1
+    }
+  },
+  "snapshot_hash": "sha256:9f4e340eec5203597763464f9afc559fa0414ea83bdae7819a149763b9cde4de",
+  "result": {
+    "schema_version": "1.0",
+    "run_id": "run-golden-02",
+    "org_id": "org-fixture",
+    "snapshot_hash": "sha256:9f4e340eec5203597763464f9afc559fa0414ea83bdae7819a149763b9cde4de",
+    "solver": {
+      "name": "ortools.cp_sat",
+      "version": "9.15.6755",
+      "status": "INFEASIBLE",
+      "wall_time_ms": 3,
+      "time_limit_s": 20,
+      "random_seed": 0,
+      "num_workers": 1
+    },
+    "objective_value": null,
+    "best_bound": null,
+    "max_attainable": 2849000,
+    "selected": [],
+    "not_selected": [],
+    "budget": {
+      "cap_minor": 1100000000,
+      "committed_minor": 1020500000,
+      "selected_minor": null,
+      "slack_minor": null
+    },
+    "binding": [],
+    "verification": null,
+    "diagnostics": [
+      {
+        "code": "mandatory_exceeds_budget",
+        "projects": [
+          "p_a1",
+          "p_b2",
+          "p_c3",
+          "p_d4"
+        ],
+        "required_minor": 2415000000,
+        "available_minor": 79500000,
+        "shortfall_minor": 2335500000
+      },
+      {
+        "code": "mandatory_conflict",
+        "projects": [
+          "p_b2",
+          "p_d4"
+        ]
+      }
+    ],
+    "explanation": null,
+    "result_hash": "sha256:997606e80c2c3f1ff7cb8d5de7112063f6d76a7f44121f44dda2fb2a95945881"
+  }
+}

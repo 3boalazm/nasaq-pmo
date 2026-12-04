@@ -12,17 +12,29 @@
  * PMO project is found via nasaqLinks/{projectId}, written when someone in
  * that project's org opens or starts it (api/nasaq/projects/[projectId]).
  * Every write is idempotent on the event key, so a retried event is harmless.
+ *
+ * An event with target_type "optimization_run" is about a portfolio
+ * optimization run, not a project. It takes its own path
+ * (lib/optimization/eventReceiver.ts) and touches nothing below. An event
+ * without target_type is a project event, handled exactly as before.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase/admin';
-import { NASAQ_URL } from '@/lib/nasaq/server';
-import { docIdFor, verifySignature, type NasaqEvent } from '@/lib/nasaq/webhook';
+import { NASAQ_URL, nasaqFetch } from '@/lib/nasaq/server';
+import { docIdFor, verifyAnySignature, webhookSecrets, type NasaqEvent } from '@/lib/nasaq/webhook';
+import { approvalWindowDays, receiveRunEvent } from '@/lib/optimization/eventReceiver';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v : '').slice(0, max);
+
+/** The engine's own record of a run, result included. The result never travels in an event. */
+async function fetchRun(runId: string, orgId: string) {
+  const r = await nasaqFetch(`/api/pmo/optimization-runs/${encodeURIComponent(runId)}?org_id=${encodeURIComponent(orgId)}`);
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
 
 export async function POST(req: NextRequest) {
   const secret = process.env.NASAQ_API_KEY || '';
@@ -31,12 +43,19 @@ export async function POST(req: NextRequest) {
   if (!secret || !db || !NASAQ_URL) return NextResponse.json({ error: 'not_configured' }, { status: 503 });
 
   const raw = await req.text();
-  const ok = verifySignature(secret, req.headers.get('x-nasaq-timestamp') || '', raw,
-                             req.headers.get('x-nasaq-signature') || '');
+  const ok = verifyAnySignature(webhookSecrets(), req.headers.get('x-nasaq-timestamp') || '', raw,
+                                req.headers.get('x-nasaq-signature') || '');
   if (!ok) return NextResponse.json({ error: 'bad_signature' }, { status: 401 });
 
   let ev: NasaqEvent;
   try { ev = JSON.parse(raw); } catch { return NextResponse.json({ error: 'bad_json' }, { status: 400 }); }
+
+  const target = (ev as { target_type?: unknown } | null)?.target_type;
+  if (target === 'optimization_run') {
+    const r = await receiveRunEvent(db, ev, { fetchRun, approvalWindowDays: approvalWindowDays() });
+    return NextResponse.json(r.body, { status: r.status });
+  }
+  if (target !== undefined && target !== 'project') return NextResponse.json({ error: 'unknown_target' }, { status: 400 });
   const projectId = str(ev.external_id, 200);
   if (!projectId || projectId.includes('/')) return NextResponse.json({ error: 'bad_project' }, { status: 400 });
 

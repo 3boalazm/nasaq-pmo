@@ -163,6 +163,10 @@ export interface OptimizationRun {
   solverStatus: SolverStatus | null;
   /** Set with status 'failed'. */
   reason?: RunFailureReason;
+  /** With status 'failed': what the engine reported. For the record, not for display as a result. */
+  failure?: { reason: string; errors: { code: string; path: string }[] };
+  /** The engine stage last reported while the run was in flight. Display only. */
+  engineStage?: string;
   snapshotHash: string | null;
   /** Stored whole. Does not change after 'queued'. */
   snapshot: PortfolioSnapshot | null;
@@ -179,7 +183,8 @@ export interface OptimizationRun {
   aidosRunId?: string;
   /** Highest event sequence applied. */
   lastEventSeq: number;
-  expiresAt?: Stamp;
+  /** When the approval window closes. null when no window is configured. */
+  expiresAt?: Stamp | null;
   createdAt: Stamp;
   updatedAt: Stamp;
 }

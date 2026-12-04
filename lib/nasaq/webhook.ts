@@ -19,6 +19,21 @@ export function verifySignature(secret: string, ts: string, body: string, signat
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * The keys an event may be signed with. Today the engine signs with the API key
+ * (NASAQ_API_KEY). NASAQ_PMO_WEBHOOK_SECRET is a signing key of its own; while
+ * it is being introduced, or rotated, either one is accepted.
+ */
+export function webhookSecrets(env: Record<string, string | undefined> = process.env): string[] {
+  return [env.NASAQ_PMO_WEBHOOK_SECRET, env.NASAQ_API_KEY].filter((s): s is string => Boolean(s));
+}
+
+export function verifyAnySignature(secrets: string[], ts: string, body: string, signature: string,
+                                   now: number = Date.now() / 1000): boolean {
+  // Every key is checked, so the time taken does not say which one matched.
+  return secrets.map(secret => verifySignature(secret, ts, body, signature, now)).some(Boolean);
+}
+
 /** Firestore doc id for an event key such as "exec:12" or "run:loop-x". */
 export function docIdFor(key: string): string {
   return ('nasaq-' + key).replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 140);

@@ -1,0 +1,79 @@
+{
+  "note": "The engine's result for portfolio-01.snapshot.json (AI-DOS backend/optimization, ortools 9.15.6755). Invented projects. Shared with the engine repository; both sides must compute the same result_hash.",
+  "run_id": "run-golden-01",
+  "org_id": "org-fixture",
+  "snapshot_hash": "sha256:c2d26e6d9892cee6662865a2a4873ee1baadcdf1d01526163a6d0e371e7a5101",
+  "result": {
+    "schema_version": "1.0",
+    "run_id": "run-golden-01",
+    "org_id": "org-fixture",
+    "snapshot_hash": "sha256:c2d26e6d9892cee6662865a2a4873ee1baadcdf1d01526163a6d0e371e7a5101",
+    "solver": {
+      "name": "ortools.cp_sat",
+      "version": "9.15.6755",
+      "status": "OPTIMAL",
+      "wall_time_ms": 12,
+      "time_limit_s": 20,
+      "random_seed": 0,
+      "num_workers": 1
+    },
+    "objective_value": 2161500,
+    "best_bound": 2161500,
+    "max_attainable": 2849000,
+    "selected": [
+      "p_a1",
+      "p_c3",
+      "p_d4"
+    ],
+    "not_selected": [
+      {
+        "project_id": "p_b2",
+        "reason": "mutually_exclusive",
+        "with": "p_d4"
+      }
+    ],
+    "budget": {
+      "cap_minor": 2500000000,
+      "committed_minor": 1020500000,
+      "selected_minor": 1165000000,
+      "slack_minor": 314500000
+    },
+    "binding": [],
+    "verification": {
+      "passed": true,
+      "checks": [
+        {
+          "name": "candidates",
+          "passed": true
+        },
+        {
+          "name": "mandatory",
+          "passed": true
+        },
+        {
+          "name": "dependencies",
+          "passed": true
+        },
+        {
+          "name": "exclusions",
+          "passed": true
+        },
+        {
+          "name": "max_selected",
+          "passed": true
+        },
+        {
+          "name": "budget",
+          "passed": true
+        },
+        {
+          "name": "objective",
+          "passed": true
+        }
+      ]
+    },
+    "diagnostics": null,
+    "explanation": null,
+    "result_hash": "sha256:55dbcbd41309e2db9b37f7fe3b6038b631b2f18436b6955e2352c241c36961a1"
+  }
+}
