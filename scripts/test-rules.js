@@ -103,6 +103,54 @@ for (const sub of ["events/e1", "audit/a1"]) {
   }
 }
 
+// ---- projects: portfolioDecision is written by the server only. A browser may
+// create, update and delete projects as before, as long as the field is not
+// added, changed or removed.
+const INTERNAL_ROLES = [...ADMIN_ROLES, "consultant", "project_manager", "team_member", "project_sponsor"];
+const CLIENT_ROLES = ["client_executive", "client_stakeholder"];
+const decision = { runId: "r1", outcome: "selected", decidedAt: "2026-01-01T00:00:00Z", decidedBy: "adm" };
+const plain = { orgId: "org1", name: "P", status: "active" };
+const decided = Object.assign({}, plain, { portfolioDecision: decision });
+const forged = Object.assign({}, decision, { outcome: "not_selected" });
+const PROJECT_DOC = "organizations/org1/projects/p1";
+// existing: the stored document (none for a create); data: what it would become
+const write = (label, expectation, role, method, existing, data, { path = PROJECT_DOC, orgId = "org1" } = {}) => {
+  const request = { auth: me("u1", "a@x.com"), method, path: doc(path) };
+  if (data) request.resource = { data };
+  cases.push([`${path}: ${role}${orgId === "org1" ? "" : "@" + orgId} ${label}`, expectation, request, as(role, { orgId }), existing]);
+};
+const forbidden = (role, opts) => {
+  write("creates with portfolioDecision", "DENY", role, "create", null, decided, opts);
+  write("creates with portfolioDecision null", "DENY", role, "create", null, Object.assign({}, plain, { portfolioDecision: null }), opts);
+  write("adds portfolioDecision", "DENY", role, "update", plain, decided, opts);
+  write("changes portfolioDecision", "DENY", role, "update", decided, Object.assign({}, plain, { portfolioDecision: forged }), opts);
+  write("changes portfolioDecision with another field", "DENY", role, "update", decided, Object.assign({}, plain, { name: "Q", portfolioDecision: forged }), opts);
+  write("removes portfolioDecision", "DENY", role, "update", decided, plain, opts);
+};
+const allowed = (role, opts) => {
+  write("creates without portfolioDecision", "ALLOW", role, "create", null, plain, opts);
+  write("updates a project that has no decision", "ALLOW", role, "update", plain, Object.assign({}, plain, { name: "Q" }), opts);
+  write("updates a decided project, decision untouched", "ALLOW", role, "update", decided, Object.assign({}, decided, { name: "Q", status: "on_hold" }), opts);
+};
+for (const role of INTERNAL_ROLES) {
+  allowed(role);
+  forbidden(role);
+  write("deletes a decided project", ADMIN_ROLES.includes(role) ? "ALLOW" : "DENY", role, "delete", decided, null);
+}
+// the platform admin's shortcut into other organizations is guarded the same way
+allowed("platform_admin", { orgId: "org2" });
+forbidden("platform_admin", { orgId: "org2" });
+for (const role of CLIENT_ROLES) {
+  write("creates", "DENY", role, "create", null, plain);
+  write("updates", "DENY", role, "update", plain, Object.assign({}, plain, { name: "Q" }));
+}
+write("updates", "DENY", "consultant", "update", plain, Object.assign({}, plain, { name: "Q" }), { orgId: "org2" });
+// the rest of the catch-all is unchanged
+for (const path of ["organizations/org1/risks/k1", "organizations/org1/projects/p1/notes/n1"]) {
+  write("creates", "ALLOW", "consultant", "create", null, { orgId: "org1", title: "T" }, { path });
+  write("updates", "ALLOW", "consultant", "update", { orgId: "org1", title: "T" }, { orgId: "org1", title: "U" }, { path });
+}
+
 (async () => {
   const acct = ft("auth").getGlobalDefaultAccount();
   await requireAuth({ project: PROJECT, user: acct.user, tokens: acct.tokens });

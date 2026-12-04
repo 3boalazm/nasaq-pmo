@@ -59,6 +59,17 @@ service cloud.firestore {
       return isActiveUser() && orgId == userOrgId();
     }
 
+    // portfolioDecision on a project is written only by the server (Admin SDK),
+    // when an approved optimization run is applied. A browser write may carry a
+    // document that has it, but may not add, change or remove it.
+    function createsNoPortfolioDecision() {
+      return !('portfolioDecision' in request.resource.data);
+    }
+    function keepsPortfolioDecision() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['portfolioDecision']);
+    }
+
     // ─── User Profiles ────────────────────────────────────────────────────────
 
     // A profile's role and org come from an admin's invite, never from the
@@ -155,10 +166,17 @@ service cloud.firestore {
       allow delete:        if isPlatformAdmin();
 
       // ── Default: all subcollections (catch-all) ───────────────────────────
+      // It matches projects too, and a narrower rule cannot take a permission
+      // away, so the portfolioDecision guard has to be here as well as in the
+      // projects block. It tests the field, not the path: no document under an
+      // organization may get a portfolioDecision from the browser.
       match /{subPath=**} {
-        allow read:          if sameOrgId(orgId) || isPlatformAdmin();
-        allow create, update:if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
-        allow delete:        if isAdminRole() && sameOrgId(orgId);
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
+          createsNoPortfolioDecision();
+        allow update: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
+          keepsPortfolioDecision();
+        allow delete: if isAdminRole() && sameOrgId(orgId);
       }
 
       // ── Decisions ─────────────────────────────────────────────────────────
@@ -180,10 +198,13 @@ service cloud.firestore {
       }
 
       // ── Projects ──────────────────────────────────────────────────────────
+      // portfolioDecision: server only (see createsNoPortfolioDecision above)
       match /projects/{projectId} {
         allow read:   if sameOrgId(orgId) || isPlatformAdmin();
-        allow create: if isInternalRole() && sameOrgId(orgId);
-        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId) &&
+          createsNoPortfolioDecision();
+        allow update: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
+          keepsPortfolioDecision();
         allow delete: if isAdminRole() && sameOrgId(orgId);
       }
 
