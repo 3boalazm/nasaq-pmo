@@ -42,6 +42,14 @@ export function confirms(record: EngineRecord, pending: PendingDecision): boolea
 
 const decisionOf = ({ resultHash: _hash, ...decision }: PendingDecision): RunDecision => decision;
 
+/** What records a waiting decision once the engine is known to hold it: the step it is, and what is written with it. */
+export function adopted(pending: PendingDecision): { step: Step; patch: Record<string, unknown> } {
+  return {
+    step: { from: 'awaiting_approval', to: pending.outcome, actor: pending.by, action: `decision.${pending.outcome}` },
+    patch: { decision: decisionOf(pending), pendingDecision: null },
+  };
+}
+
 /** What the engine's record does to this run, or null when it changes nothing. */
 export function planRecord(run: OptimizationRun, record: EngineRecord, options: ReconcileOptions): Move | null {
   if (!RECONCILABLE.includes(run.status)) return null;
@@ -63,9 +71,10 @@ export function planRecord(run: OptimizationRun, record: EngineRecord, options: 
 
   const pending = status === 'awaiting_approval' ? run.pendingDecision ?? null : null;
   if (pending && confirms(record, pending)) {
-    go(pending.outcome, { actor: pending.by, action: `decision.${pending.outcome}` });
-    patch.decision = decisionOf(pending);
-    patch.pendingDecision = null;
+    const decided = adopted(pending);
+    steps.push(decided.step);
+    status = pending.outcome;
+    Object.assign(patch, decided.patch);
   }
 
   if (record.status === 'failed') {

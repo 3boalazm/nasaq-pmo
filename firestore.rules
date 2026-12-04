@@ -59,6 +59,17 @@ service cloud.firestore {
       return isActiveUser() && orgId == userOrgId();
     }
 
+    // portfolioDecision on a project is written only by the server (Admin SDK),
+    // when an approved optimization run is applied. A browser write may carry a
+    // document that has it, but may not add, change or remove it.
+    function createsNoPortfolioDecision() {
+      return !('portfolioDecision' in request.resource.data);
+    }
+    function keepsPortfolioDecision() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['portfolioDecision']);
+    }
+
     // ─── User Profiles ────────────────────────────────────────────────────────
 
     // A profile's role and org come from an admin's invite, never from the
@@ -122,18 +133,28 @@ service cloud.firestore {
       // Invited user reads their own token
       allow read: if isAuth() && request.auth.token.email == email;
       // Admins invite into their own org; only platform admins grant platform_admin
-      allow create, update: if isPlatformAdmin() ||
+      allow create: if isPlatformAdmin() ||
         (isAdminRole() &&
          request.resource.data.orgId == userOrgId() &&
          request.resource.data.role != 'platform_admin');
-      // Admins revoke; the invited user consumes it once their profile exists
-      allow delete: if isAdminRole() ||
+      // An invitation another org already made cannot be taken over
+      allow update: if isPlatformAdmin() ||
+        (isAdminRole() &&
+         resource.data.orgId == userOrgId() &&
+         request.resource.data.orgId == userOrgId() &&
+         request.resource.data.role != 'platform_admin');
+      // Admins revoke their org's; the invited user consumes it once their profile exists
+      allow delete: if isPlatformAdmin() ||
+        (isAdminRole() && resource.data.orgId == userOrgId()) ||
         (isAuth() && request.auth.token.email == email &&
          exists(/databases/$(database)/documents/users/$(request.auth.uid)));
     }
 
     match /invitedUsers/{docId} {
-      allow read, create, update, delete: if isAdminRole();
+      allow read, delete: if isPlatformAdmin() || isAdminRole() && sameOrgResource();
+      allow create: if isPlatformAdmin() || isAdminRole() && sameOrgRequest();
+      allow update: if isPlatformAdmin() ||
+        isAdminRole() && sameOrgResource() && sameOrgRequest();
     }
 
     // ─── Organization + ALL Subcollections ────────────────────────────────────
@@ -146,19 +167,48 @@ service cloud.firestore {
     //   organizations/{orgId}/deliverables/{id}
     //   … etc.
     //
-    // The wildcard /{subPath=**} covers every sub-collection automatically.
-    // Explicit sub-collection blocks below provide finer control where needed.
+    // The catch-all matches below cover every sub-collection automatically.
+    // Rules only add permissions: an explicit block can grant more than the
+    // catch-all, never less. Anything a block refuses must be left out of the
+    // catch-all too.
 
     match /organizations/{orgId} {
       allow read:          if sameOrgId(orgId) || isPlatformAdmin();
-      allow create, update:if isAdminRole();
+      allow create, update:if isAdminRole() && sameOrgId(orgId) || isPlatformAdmin();
       allow delete:        if isPlatformAdmin();
 
       // ── Default: all subcollections (catch-all) ───────────────────────────
-      match /{subPath=**} {
-        allow read:          if sameOrgId(orgId) || isPlatformAdmin();
-        allow create, update:if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
-        allow delete:        if isAdminRole() && sameOrgId(orgId);
+      // Two matches rather than /{subPath=**}, which also matched the
+      // organization document itself and so overrode the three lines above.
+      //
+      // Left out for their own blocks to decide:
+      //   auditLogs: create, update, delete (logs are immutable)
+      //   members:   create, update (admin-managed)
+      // The portfolioDecision guard tests the field, not the path: no document
+      // under an organization may get one from the browser.
+      function writesOrgData() {
+        return isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+      }
+      function deletesOrgData() {
+        return isAdminRole() && sameOrgId(orgId);
+      }
+
+      // Documents directly in a sub-collection
+      match /{col}/{docId} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if !(col in ['auditLogs', 'members']) &&
+          writesOrgData() && createsNoPortfolioDecision();
+        allow update: if !(col in ['auditLogs', 'members']) &&
+          writesOrgData() && keepsPortfolioDecision();
+        allow delete: if col != 'auditLogs' && deletesOrgData();
+      }
+
+      // Documents nested deeper
+      match /{col}/{docId}/{subCol}/{subPath=**} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if writesOrgData() && createsNoPortfolioDecision();
+        allow update: if writesOrgData() && keepsPortfolioDecision();
+        allow delete: if deletesOrgData();
       }
 
       // ── Decisions ─────────────────────────────────────────────────────────
@@ -180,10 +230,13 @@ service cloud.firestore {
       }
 
       // ── Projects ──────────────────────────────────────────────────────────
+      // portfolioDecision: server only (see createsNoPortfolioDecision above)
       match /projects/{projectId} {
         allow read:   if sameOrgId(orgId) || isPlatformAdmin();
-        allow create: if isInternalRole() && sameOrgId(orgId);
-        allow update: if isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if isInternalRole() && sameOrgId(orgId) &&
+          createsNoPortfolioDecision();
+        allow update: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
+          keepsPortfolioDecision();
         allow delete: if isAdminRole() && sameOrgId(orgId);
       }
 
@@ -238,9 +291,11 @@ service cloud.firestore {
       }
 
       // ── Audit Logs ────────────────────────────────────────────────────────
+      // Reading is wider than the line below says: the catch-all lets every
+      // active member of the organization read, and the dashboard relies on it.
       match /auditLogs/{logId} {
         allow read:   if isAdminRole() && sameOrgId(orgId);
-        allow create: if isActiveUser() && sameOrgId(orgId);
+        allow create: if isActiveUser() && sameOrgId(orgId) || isPlatformAdmin();
         // Logs are immutable
         allow update, delete: if false;
       }
@@ -248,7 +303,7 @@ service cloud.firestore {
       // ── Members directory (admin-managed user cards) ──────────────────────
       match /members/{memberId} {
         allow read:          if sameOrgId(orgId);
-        allow create, update:if isAdminRole() && sameOrgId(orgId);
+        allow create, update:if isAdminRole() && sameOrgId(orgId) || isPlatformAdmin();
         allow delete:        if isAdminRole() && sameOrgId(orgId);
       }
     }
@@ -279,63 +334,82 @@ service cloud.firestore {
     // ─── Top-level safety net (keeps old queries working) ────────────────────
     // These match direct collection queries that don't go through organizations/.
     // Kept for backward compatibility; data should live under organizations/.
+    //
+    // A document belongs to the org in its orgId field, and only the platform
+    // admin crosses organizations. A query has to filter on orgId, and a
+    // document without one is the platform admin's alone.
+    function readsLegacy() {
+      return isPlatformAdmin() || sameOrgResource();
+    }
+    // sameOrgRequest: a document cannot be moved to another org
+    function updatesLegacy() {
+      return isPlatformAdmin() || sameOrgResource() && sameOrgRequest();
+    }
+    function deletesLegacy() {
+      return isPlatformAdmin() || isAdminRole() && sameOrgResource();
+    }
 
     match /projects/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /clients/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /decisions/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /actionItems/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /risks/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /deliverables/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
+      // a version carries no orgId of its own: the deliverable's decides
       match /versions/{vId} {
-        allow read: if isActiveUser();
-        allow create, update: if isInternalRole();
-        allow delete: if isAdminRole();
+        function inMyOrg() {
+          return isActiveUser() &&
+            get(/databases/$(database)/documents/deliverables/$(docId)).data.orgId == userOrgId();
+        }
+        allow read: if isPlatformAdmin() || inMyOrg();
+        allow create, update: if isPlatformAdmin() || isInternalRole() && inMyOrg();
+        allow delete: if isPlatformAdmin() || isAdminRole() && inMyOrg();
       }
     }
     match /reports/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isInternalRole() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /projectRequests/{docId} {
-      allow read: if isAdminRole() || sameOrgResource();
+      allow read: if readsLegacy();
       allow create: if isActiveUser() && sameOrgRequest();
-      allow update: if isAdminRole() || sameOrgResource();
-      allow delete: if isAdminRole();
+      allow update: if updatesLegacy();
+      allow delete: if deletesLegacy();
     }
     match /auditLogs/{docId} {
-      allow read: if isAdminRole();
-      allow create: if isActiveUser();
+      allow read: if isPlatformAdmin() || isAdminRole() && sameOrgResource();
+      allow create: if isPlatformAdmin() || isActiveUser() && sameOrgRequest();
       allow update, delete: if false;
     }
   }

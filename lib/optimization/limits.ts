@@ -30,3 +30,5 @@ export const MAX_RUN_CANDIDATES = 450;
 export const MAX_STORED_SNAPSHOT_BYTES = 600 * 1024;
 export const MAX_STORED_RESULT_BYTES = 200 * 1024;
 export const MAX_INPUTS_BYTES = 64 * 1024;
+/** A large portfolio with much missing data blocks on thousands of things; the run keeps the first ones and the count. */
+export const MAX_STORED_BLOCKERS = 500;

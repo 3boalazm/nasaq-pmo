@@ -189,6 +189,8 @@ export interface OptimizationRun {
   parentRunId?: string;
   scenarioLabel?: string;
   blockers: Blocker[];
+  /** How many there were; `blockers` keeps the first MAX_STORED_BLOCKERS of them. */
+  blockersTotal?: number;
   /** What stopped the run in what the director set, beside the blockers in the data. */
   inputErrors: InputError[];
   /** Whether the organization had asked for an explanation when the run was sent. */

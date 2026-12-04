@@ -4,7 +4,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import input from '../fixtures/optimization/portfolio-01.input.json';
 import golden from '../fixtures/optimization/portfolio-01.snapshot.json';
-import { MAX_RUN_CANDIDATES } from '@/lib/optimization/limits';
+import { MAX_RUN_CANDIDATES, MAX_STORED_BLOCKERS } from '@/lib/optimization/limits';
 import { DECISION_SETTLE_MS } from '@/lib/optimization/reconcile';
 import { resultHashOf } from '@/lib/optimization/result';
 import { readRun } from '@/lib/optimization/stored';
@@ -109,24 +109,27 @@ async function approved() {
   return g;
 }
 
-/** The engine's events, signed and sent to the real receiver while the engine is still answering. */
+let eventNo = 0;
+/** One of the engine's events, signed and sent to the real receiver. Returns what the receiver answered. */
+async function sendEvent(r: EngineRun, event: string): Promise<number> {
+  const body = JSON.stringify({
+    v: 2, event_id: `evt_${++eventNo}`, event, target_type: 'optimization_run', external_id: r.run_id, org_id: r.org_id,
+    aidos_run_id: `opt-${r.run_id}`, seq: r.event_seq, snapshot_hash: r.snapshot_hash,
+    data: event === 'optimization.result_ready' ? { result_hash: r.result_hash, solver_status: r.solver_status }
+      : event === 'optimization.failed' ? { reason: r.reason } : {},
+    ts: Math.floor(Date.now() / 1000),
+  });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const answer = await eventsPOST(new NextRequest('http://localhost/api/nasaq/events', {
+    method: 'POST', body,
+    headers: { 'x-nasaq-timestamp': ts, 'x-nasaq-signature': createHmac('sha256', API_KEY).update(`${ts}.${body}`).digest('hex') },
+  }));
+  return answer.status;
+}
+
+/** The engine's events arrive while the engine is still answering. */
 function eventsArrive() {
-  let n = 0;
-  engine.deliver = async (r: EngineRun, event: string) => {
-    const body = JSON.stringify({
-      v: 2, event_id: `evt_${++n}`, event, target_type: 'optimization_run', external_id: r.run_id, org_id: r.org_id,
-      aidos_run_id: `opt-${r.run_id}`, seq: r.event_seq, snapshot_hash: r.snapshot_hash,
-      data: event === 'optimization.result_ready' ? { result_hash: r.result_hash, solver_status: r.solver_status }
-        : event === 'optimization.failed' ? { reason: r.reason } : {},
-      ts: Math.floor(Date.now() / 1000),
-    });
-    const ts = String(Math.floor(Date.now() / 1000));
-    const answer = await eventsPOST(new NextRequest('http://localhost/api/nasaq/events', {
-      method: 'POST', body,
-      headers: { 'x-nasaq-timestamp': ts, 'x-nasaq-signature': createHmac('sha256', API_KEY).update(`${ts}.${body}`).digest('hex') },
-    }));
-    expect(answer.status).toBe(200);
-  };
+  engine.deliver = async (r: EngineRun, event: string) => { expect(await sendEvent(r, event)).toBe(200); };
 }
 
 // ── who ──────────────────────────────────────────────────────────────────────
@@ -213,6 +216,22 @@ describe('starting a run', () => {
     expect(r.body.run).toMatchObject({ status: 'blocked', snapshot: null, snapshotHash: null });
     expect(r.body.run.blockers).toEqual([expect.objectContaining({ code: 'missing_budget', projectId: 'p_a1' })]);
     expect(engine.calls).toEqual([]);
+  });
+
+  it('stores the first blockers of a very long list and their number, and answers with all of them', async () => {
+    const extra = MAX_STORED_BLOCKERS + 100;
+    for (let i = 0; i < extra; i++) mem.docs.set(projectPath(`bare_${i}`), { ref: `B-${i}`, status: 'planned', strategicScore: { overall: 1 } });
+    const r = await start({ inputs: { currency: 'SAR', budgetCapMinor: 10 ** 12, objective: { mode: 'overall_only' }, timeLimitS: 30 } });
+    expect(r.status).toBe(200);
+    const all = r.body.readiness.blockers.length;
+    expect(all).toBeGreaterThanOrEqual(extra);
+    expect(r.body.run).toMatchObject({ status: 'blocked', blockersTotal: all });
+    expect(r.body.run.blockers).toEqual(r.body.readiness.blockers.slice(0, MAX_STORED_BLOCKERS));
+    const id = r.body.run.id;
+    expect(stored(id).blockers).toHaveLength(MAX_STORED_BLOCKERS);
+    expect((await get(id)).body.run.blockersTotal).toBe(all);
+    // editing the run clears what blocked it
+    expect((await save(id, { inputs: INPUTS })).body.run).toMatchObject({ status: 'draft', blockers: [], blockersTotal: 0 });
   });
 
   it('keeps an organization named inside the inputs as an input error', async () => {
@@ -513,6 +532,54 @@ describe('deciding', () => {
     expect(stored(id)).toMatchObject({ status: 'awaiting_approval', pendingDecision: null });
   });
 
+  it.each([
+    ['the answer arrives', [] as string[], 200],
+    ['the answer is lost', ['decision'], 503],
+  ])('keeps who approved when the failure is reported while the decision is still being answered and %s', async (_name, lose, status) => {
+    const { id, resultHash } = await atGate();
+    engine.reviewFails = true;
+    engine.loseAnswer = lose;
+    eventsArrive();
+    const r = await decide(id, { outcome: 'approved', resultHash, rationale: 'ok' });
+    expect(r.status).toBe(status);
+    expect(r.body.run).toMatchObject({
+      status: 'failed', reason: 'verification_failed', pendingDecision: null,
+      decision: { outcome: 'approved', by: 'director', byName: 'مدير المكتب', rationale: 'ok' },
+    });
+    expect(path(id).slice(-2)).toEqual(['awaiting_approval>approved', 'approved>failed']);
+    expect(auditOf(id).find(a => a.to === 'approved')).toMatchObject({ actor: 'director', action: 'decision.approved' });
+    expect((await apply(id)).status).toBe(409);
+    expect(projectWrites()).toEqual([]);
+  });
+
+  it('asks for the failure again while it cannot read whether the engine recorded the waiting decision', async () => {
+    const { id, resultHash } = await atGate();
+    engine.reviewFails = true;
+    engine.loseAnswer = ['decision'];
+    expect((await decide(id, { outcome: 'approved', resultHash })).status).toBe(503);
+    engine.loseAnswer = [];
+    const held = engine.runs.get(id)!;
+    for (const unreadable of ['throw', { status: 401, body: {} }, { status: 200, body: {} }] as const) {
+      engine.answer.get = unreadable;
+      expect(await sendEvent(held, 'optimization.failed')).toBe(503);
+      expect(stored(id)).toMatchObject({ status: 'awaiting_approval', pendingDecision: { by: 'director' } });
+    }
+    delete engine.answer.get;
+    expect(await sendEvent(held, 'optimization.failed')).toBe(200);
+    expect(stored(id)).toMatchObject({ status: 'failed', pendingDecision: null, decision: { by: 'director' } });
+  });
+
+  it('records no decision on a failed run when the engine never recorded the waiting one', async () => {
+    const { id, resultHash } = await atGate();
+    engine.answer.decision = 'throw';
+    expect((await decide(id, { outcome: 'approved', resultHash })).status).toBe(503);
+    const held = engine.runs.get(id)!;
+    Object.assign(held, { status: 'failed', reason: 'internal', event_seq: held.event_seq + 1 });
+    expect(await sendEvent(held, 'optimization.failed')).toBe(200);
+    expect(stored(id)).toMatchObject({ status: 'failed', pendingDecision: null });
+    expect(stored(id).decision ?? null).toBeNull();
+  });
+
   it('fails a run whose result the engine refuses after the approval', async () => {
     const { id, resultHash } = await atGate();
     engine.reviewFails = true;
@@ -663,6 +730,39 @@ describe('applying an approved run', () => {
     const doc = mem.get(`optimizationRuns/${id}`)!;
     mem.docs.set(`optimizationRuns/${id}`, { ...doc, resultJson: JSON.stringify({ ...resultFor(id, ORG), selected: CANDIDATES }) });
     expect(await apply(id)).toMatchObject({ status: 409, body: { error: 'result_rejected', run: { status: 'failed' } } });
+    expect(projectWrites()).toEqual([]);
+  });
+
+  /** Runs `then` once, after the engine has answered the next read and before the caller hears it. */
+  function whileAsking(then: () => Promise<void>) {
+    let done = false;
+    wired.fetch = async (path, init) => {
+      const answer = await engine.fetch(path, init);
+      if (!done && !init?.method) { done = true; await then(); }
+      return answer;
+    };
+  }
+
+  it('says a run was applied, not that it failed, when someone else applied it while the engine was asked', async () => {
+    const { id } = await approved();
+    let other: Reply | null = null;
+    whileAsking(async () => { other = await apply(id, 'admin'); });
+    const r = await apply(id);
+    expect(other).toMatchObject({ status: 200, body: { run: { status: 'applied', applied: { by: 'admin' } } } });
+    expect(r).toMatchObject({ status: 200, body: { alreadyApplied: true, run: { status: 'applied', applied: { by: 'admin' } } } });
+    expect(projectWrites()).toHaveLength(CANDIDATES.length);
+  });
+
+  it('says the approval expired when it expired while the engine was asked', async () => {
+    vi.stubEnv('OPTIMIZATION_APPROVAL_WINDOW_DAYS', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-04T09:00:00Z'));
+    const { id } = await approved();
+    whileAsking(async () => {
+      vi.setSystemTime(new Date('2026-12-06T09:00:00Z'));
+      expect((await get(id)).body.run.status).toBe('expired');
+    });
+    expect(await apply(id)).toMatchObject({ status: 409, body: { error: 'expired', run: { status: 'expired' } } });
     expect(projectWrites()).toEqual([]);
   });
 
