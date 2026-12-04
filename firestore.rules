@@ -157,8 +157,10 @@ service cloud.firestore {
     //   organizations/{orgId}/deliverables/{id}
     //   … etc.
     //
-    // The wildcard /{subPath=**} covers every sub-collection automatically.
-    // Explicit sub-collection blocks below provide finer control where needed.
+    // The catch-all matches below cover every sub-collection automatically.
+    // Rules only add permissions: an explicit block can grant more than the
+    // catch-all, never less. Anything a block refuses must be left out of the
+    // catch-all too.
 
     match /organizations/{orgId} {
       allow read:          if sameOrgId(orgId) || isPlatformAdmin();
@@ -166,17 +168,37 @@ service cloud.firestore {
       allow delete:        if isPlatformAdmin();
 
       // ── Default: all subcollections (catch-all) ───────────────────────────
-      // It matches projects too, and a narrower rule cannot take a permission
-      // away, so the portfolioDecision guard has to be here as well as in the
-      // projects block. It tests the field, not the path: no document under an
-      // organization may get a portfolioDecision from the browser.
-      match /{subPath=**} {
+      // Two matches rather than /{subPath=**}, which also matched the
+      // organization document itself and so overrode the three lines above.
+      //
+      // Left out for their own blocks to decide:
+      //   auditLogs: create, update, delete (logs are immutable)
+      //   members:   create, update (admin-managed)
+      // The portfolioDecision guard tests the field, not the path: no document
+      // under an organization may get one from the browser.
+      function writesOrgData() {
+        return isInternalRole() && sameOrgId(orgId) || isPlatformAdmin();
+      }
+      function deletesOrgData() {
+        return isAdminRole() && sameOrgId(orgId);
+      }
+
+      // Documents directly in a sub-collection
+      match /{col}/{docId} {
         allow read:   if sameOrgId(orgId) || isPlatformAdmin();
-        allow create: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
-          createsNoPortfolioDecision();
-        allow update: if (isInternalRole() && sameOrgId(orgId) || isPlatformAdmin()) &&
-          keepsPortfolioDecision();
-        allow delete: if isAdminRole() && sameOrgId(orgId);
+        allow create: if !(col in ['auditLogs', 'members']) &&
+          writesOrgData() && createsNoPortfolioDecision();
+        allow update: if !(col in ['auditLogs', 'members']) &&
+          writesOrgData() && keepsPortfolioDecision();
+        allow delete: if col != 'auditLogs' && deletesOrgData();
+      }
+
+      // Documents nested deeper
+      match /{col}/{docId}/{subCol}/{subPath=**} {
+        allow read:   if sameOrgId(orgId) || isPlatformAdmin();
+        allow create: if writesOrgData() && createsNoPortfolioDecision();
+        allow update: if writesOrgData() && keepsPortfolioDecision();
+        allow delete: if deletesOrgData();
       }
 
       // ── Decisions ─────────────────────────────────────────────────────────
@@ -259,9 +281,11 @@ service cloud.firestore {
       }
 
       // ── Audit Logs ────────────────────────────────────────────────────────
+      // Reading is wider than the line below says: the catch-all lets every
+      // active member of the organization read, and the dashboard relies on it.
       match /auditLogs/{logId} {
         allow read:   if isAdminRole() && sameOrgId(orgId);
-        allow create: if isActiveUser() && sameOrgId(orgId);
+        allow create: if isActiveUser() && sameOrgId(orgId) || isPlatformAdmin();
         // Logs are immutable
         allow update, delete: if false;
       }
@@ -269,7 +293,7 @@ service cloud.firestore {
       // ── Members directory (admin-managed user cards) ──────────────────────
       match /members/{memberId} {
         allow read:          if sameOrgId(orgId);
-        allow create, update:if isAdminRole() && sameOrgId(orgId);
+        allow create, update:if isAdminRole() && sameOrgId(orgId) || isPlatformAdmin();
         allow delete:        if isAdminRole() && sameOrgId(orgId);
       }
     }

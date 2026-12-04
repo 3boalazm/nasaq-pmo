@@ -11,6 +11,7 @@ const { Client } = ft("apiv2");
 
 const PROJECT = "zadullashr";
 const DB = "/databases/(default)/documents";
+const BATCH = 200;
 const rules = fs.readFileSync(process.argv[3] || path.join(repo, "firestore.rules"), "utf8");
 
 const doc = (p) => `${DB}/${p}`;
@@ -145,11 +146,60 @@ for (const role of CLIENT_ROLES) {
   write("updates", "DENY", role, "update", plain, Object.assign({}, plain, { name: "Q" }));
 }
 write("updates", "DENY", "consultant", "update", plain, Object.assign({}, plain, { name: "Q" }), { orgId: "org2" });
-// the rest of the catch-all is unchanged
-for (const path of ["organizations/org1/risks/k1", "organizations/org1/projects/p1/notes/n1"]) {
-  write("creates", "ALLOW", "consultant", "create", null, { orgId: "org1", title: "T" }, { path });
-  write("updates", "ALLOW", "consultant", "update", { orgId: "org1", title: "T" }, { orgId: "org1", title: "U" }, { path });
+// ---- what the narrower blocks refuse, the catch-all must not grant
+const before = { orgId: "org1", title: "T" };
+const after = { orgId: "org1", title: "U" };
+const verdict = (ok) => (ok ? "ALLOW" : "DENY");
+// every operation on one document; `can` says which of them should pass
+const ops = (path, role, can, opts = {}) => {
+  const o = Object.assign({ path }, opts);
+  write("gets", verdict(can.includes("r")), role, "get", before, null, o);
+  write("lists", verdict(can.includes("r")), role, "list", before, null, o);
+  write("creates", verdict(can.includes("c")), role, "create", null, before, o);
+  write("updates", verdict(can.includes("u")), role, "update", before, after, o);
+  write("deletes", verdict(can.includes("d")), role, "delete", before, null, o);
+};
+const ORG_DOC = "organizations/org1";
+const LOG_DOC = "organizations/org1/auditLogs/a1";
+const MEMBER_DOC = "organizations/org1/members/m1";
+const NON_ADMIN_INTERNAL = INTERNAL_ROLES.filter((r) => !ADMIN_ROLES.includes(r));
+
+// the organization document: admin roles create and update, platform admin deletes
+for (const role of INTERNAL_ROLES) {
+  const can = role === "platform_admin" ? "rcud" : ADMIN_ROLES.includes(role) ? "rcu" : "r";
+  ops(ORG_DOC, role, can);
 }
+for (const role of CLIENT_ROLES) ops(ORG_DOC, role, "r");
+
+// audit logs: any active member of the organization appends; nobody changes one.
+// Reading stays open to the organization (the dashboard shows it to every role).
+for (const role of [...INTERNAL_ROLES, ...CLIENT_ROLES]) ops(LOG_DOC, role, "rc");
+ops(LOG_DOC, "platform_admin", "rc", { orgId: "org2" });
+ops(LOG_DOC, "org_admin", "", { orgId: "org2" });
+
+// member cards: admin-managed
+for (const role of ADMIN_ROLES) ops(MEMBER_DOC, role, "rcud");
+for (const role of NON_ADMIN_INTERNAL) ops(MEMBER_DOC, role, "r");
+for (const role of CLIENT_ROLES) ops(MEMBER_DOC, role, "r");
+ops(MEMBER_DOC, "platform_admin", "rcu", { orgId: "org2" });
+ops(MEMBER_DOC, "org_admin", "", { orgId: "org2" });
+
+// ---- the rest of the catch-all is unchanged, directly in a sub-collection and deeper
+for (const path of [
+  "organizations/org1/risks/k1",
+  "organizations/org1/projects/p1/notes/n1",
+  "organizations/org1/standardFrameworks/f1/controls/c1",
+  "organizations/org1/auditLogs/a1/notes/n1",
+  "organizations/org1/clients/c1/engagements/e1/items/i1",
+]) {
+  for (const role of ADMIN_ROLES) ops(path, role, "rcud");
+  for (const role of NON_ADMIN_INTERNAL) ops(path, role, "rcu");
+  for (const role of CLIENT_ROLES) ops(path, role, "r");
+  ops(path, "platform_admin", "rcu", { orgId: "org2" });
+  ops(path, "org_admin", "", { orgId: "org2" });
+}
+write("creates with portfolioDecision", "DENY", "consultant", "create", null, decided, { path: "organizations/org1/projects/p1/notes/n1" });
+write("creates with portfolioDecision", "DENY", "consultant", "create", null, decided, { path: "organizations/org1/risks/k1" });
 
 (async () => {
   const acct = ft("auth").getGlobalDefaultAccount();
@@ -160,18 +210,25 @@ for (const path of ["organizations/org1/risks/k1", "organizations/org1/projects/
     if (existing) tc.resource = { data: existing };
     return tc;
   });
-  const res = await client.post(`/projects/${PROJECT}:test`, {
-    source: { files: [{ name: "firestore.rules", content: rules }] },
-    testSuite: { testCases },
-  });
-  const results = res.body.testResults || [];
+  // the API refuses a request with too many cases, so they go in batches
+  const results = [];
+  let issues;
+  for (let from = 0; from < testCases.length; from += BATCH) {
+    const res = await client.post(`/projects/${PROJECT}:test`, {
+      source: { files: [{ name: "firestore.rules", content: rules }] },
+      testSuite: { testCases: testCases.slice(from, from + BATCH) },
+    });
+    results.push(...(res.body.testResults || []));
+    issues = issues || res.body.issues;
+  }
   let failed = 0;
   results.forEach((r, i) => {
     const ok = r.state === "SUCCESS";
     if (!ok) failed++;
     console.log(`${ok ? "PASS" : "FAIL"}  ${cases[i][1].padEnd(5)}  ${cases[i][0]}${ok ? "" : "  -> " + JSON.stringify(r.debugMessages || r.errorPosition || r)}`);
   });
-  if (res.body.issues) console.log("issues:", JSON.stringify(res.body.issues).slice(0, 600));
+  if (issues) console.log("issues:", JSON.stringify(issues).slice(0, 600));
   console.log(`${results.length - failed}/${results.length} passed`);
-  process.exit(failed ? 1 : 0);
+  // a case that got no result has not passed
+  process.exit(failed || results.length !== cases.length ? 1 : 0);
 })().catch((e) => { console.error("ERR", e.message, e.context && JSON.stringify(e.context.body).slice(0, 800)); process.exit(2); });
