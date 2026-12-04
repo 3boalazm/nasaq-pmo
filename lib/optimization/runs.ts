@@ -17,7 +17,7 @@
  */
 import { FieldValue, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 import { parseEngineRecord, type Engine, type EngineRecord, type EngineReply } from './engine';
-import { MAX_INPUTS_BYTES } from './limits';
+import { MAX_INPUTS_BYTES, MAX_STORED_BLOCKERS } from './limits';
 import { IN_FLIGHT, RECONCILABLE } from './lifecycle';
 import { loadOrgProjects } from './projects';
 import { assessRun, parseRunInputs, type ReadinessReport } from './readiness';
@@ -185,7 +185,7 @@ async function writeDraft(deps: RunDeps, who: Who, found: Found | null, request:
       tx.create(ref, toStored({
         id: ref.id, orgId: who.orgId, kind: SNAPSHOT_KIND, status: 'draft', solverStatus: null,
         snapshotHash: null, snapshot: null, resultHash: null, result: null, inputs: request.inputs,
-        blockers: [], inputErrors: [], explain: false,
+        blockers: [], blockersTotal: 0, inputErrors: [], explain: false,
         requestedBy: who.uid, requestedByName: who.name, requestedAt: at,
         lastEventSeq: 0, expiresAt: null, createdAt: at, updatedAt: at, ...request.meta,
       }));
@@ -203,7 +203,7 @@ async function writeDraft(deps: RunDeps, who: Who, found: Found | null, request:
     if (run.status === 'draft' && !changed) return null;
     writeMove(tx, found.ref, run, {
       steps: run.status === 'blocked' ? [{ from: 'blocked', to: 'draft' }] : [],
-      patch: { ...(request.inputs !== undefined ? { inputs: request.inputs } : {}), ...request.meta, blockers: [], inputErrors: [] },
+      patch: { ...(request.inputs !== undefined ? { inputs: request.inputs } : {}), ...request.meta, blockers: [], blockersTotal: 0, inputErrors: [] },
       actor: who.uid, action: 'run.edit',
     });
     return null;
@@ -256,13 +256,17 @@ export async function startRun(deps: RunDeps, who: Who, body: unknown): Promise<
     if (readiness.status === 'blocked') {
       writeMove(tx, draft.ref, run, {
         steps: [{ from: 'draft', to: 'validating' }, { from: 'validating', to: 'blocked' }],
-        patch: { ...sent, blockers: readiness.report.blockers, inputErrors: readiness.report.inputErrors },
+        // The answer carries every blocker; the run's own document keeps as many as it can hold.
+        patch: {
+          ...sent, inputErrors: readiness.report.inputErrors,
+          blockers: readiness.report.blockers.slice(0, MAX_STORED_BLOCKERS), blockersTotal: readiness.report.blockers.length,
+        },
         actor: who.uid, action: 'run.validate',
       });
     } else {
       writeMove(tx, draft.ref, run, {
         steps: [{ from: 'draft', to: 'validating' }],
-        patch: { ...sent, snapshot: readiness.snapshot, snapshotHash: readiness.snapshotHash, explain, blockers: [], inputErrors: [] },
+        patch: { ...sent, snapshot: readiness.snapshot, snapshotHash: readiness.snapshotHash, explain, blockers: [], blockersTotal: 0, inputErrors: [] },
         actor: who.uid, action: 'run.validate',
       });
     }
@@ -576,7 +580,9 @@ export async function applyRun(deps: RunDeps, who: Who, runId: string): Promise<
   // The engine is asked first: what it reports as failed is never applied, and no answer applies nothing.
   const seen = await reconcile(deps, { ref, run });
   run = seen.run;
-  if (run.status !== 'approved') return out(409, { error: 'engine_run_failed', run: view(run) });
+  // Someone else may have applied it, or its approval run out, while the engine was being asked.
+  if (run.status === 'applied') return out(200, { run: view(run), alreadyApplied: true });
+  if (run.status !== 'approved') return out(409, { error: run.status === 'expired' ? 'expired' : 'engine_run_failed', run: view(run) });
   const record = seen.record;
   if (!record) return out(503, { error: 'engine_unreachable', run: view(run) });
   const agreed = (record.status === 'approved' || record.status === 'completed') && record.resultHash === run.resultHash

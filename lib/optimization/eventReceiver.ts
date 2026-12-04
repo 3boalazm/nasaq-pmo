@@ -8,6 +8,9 @@
  *   4. an event this version does not know                   → 200 { ignored: true }
  *   5. for a result: it is fetched from the engine and judged (result.ts);
  *      the engine not answering                              → 503, so the event is sent again
+ *      for a failure reported while a decision waits, the engine's record is
+ *      fetched too: a decision it holds is recorded before the run fails
+ *      (unreadable                                           → 503)
  *   6. in one transaction: the event is recorded as seen; if it was seen
  *      before, or is not newer than the last one applied, nothing else
  *      happens; otherwise the run takes the step the lifecycle allows, with
@@ -21,8 +24,10 @@
  * organization's `decisions`, which client roles can read.
  */
 import { FieldValue, type DocumentReference, type Firestore, type Transaction } from 'firebase-admin/firestore';
+import { parseEngineRecord, type EngineRecord } from './engine';
 import { IN_FLIGHT } from './lifecycle';
 import { isKnownRunEvent, parseRunEvent, planRunEvent, type RunEvent, type RunEventName } from './events';
+import { adopted, confirms } from './reconcile';
 import { judgeResult, type ResultVerdict } from './result';
 import { readRun, toStored } from './stored';
 import { expiryFor, writeMove } from './transitions';
@@ -72,6 +77,16 @@ async function fetchAndJudge(run: OptimizationRun, event: RunEvent, deps: Receiv
   return { verdict, result: body.result as Record<string, unknown> };
 }
 
+/** The engine's own record of the run, or null when it cannot be read just now. */
+async function fetchRecord(run: OptimizationRun, deps: ReceiverDeps): Promise<EngineRecord | null> {
+  try {
+    const got = await deps.fetchRun(run.id, run.orgId);
+    return got.status === 200 ? parseEngineRecord(got.body, run) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** An event that moves nothing: the sequence, and any display data, with no audit step. */
 function writeNote(tx: Transaction, ref: DocumentReference, patch: Record<string, unknown>) {
   tx.update(ref, toStored({ ...patch, updatedAt: FieldValue.serverTimestamp() }));
@@ -110,6 +125,14 @@ export async function receiveRunEvent(db: Firestore, raw: unknown, deps: Receive
     if (fetched === 'unavailable') return reply(503, { error: 'engine_unavailable' });
   }
 
+  // A failure reported while a decision waits: the engine may have recorded that decision first.
+  let record: EngineRecord | null = null;
+  if (known.event === 'optimization.failed' && seen.status === 'awaiting_approval' && seen.pendingDecision
+      && known.seq > seen.lastEventSeq && !(await markerRef.get()).exists) {
+    record = await fetchRecord({ ...seen, id: event.runId }, deps);
+    if (!record) return reply(503, { error: 'engine_unavailable' });
+  }
+
   return db.runTransaction(async (tx) => {
     const [runDoc, marker] = await Promise.all([tx.get(runRef), tx.get(markerRef)]);
     if (!runDoc.exists) return reply(404, { error: 'unknown_run' });
@@ -117,9 +140,23 @@ export async function receiveRunEvent(db: Firestore, raw: unknown, deps: Receive
     const run = readRun(runDoc.data() as Record<string, unknown>);
     if (run.orgId !== event.orgId || run.snapshotHash !== event.snapshotHash) return reply(409, { error: 'run_changed' });
 
-    const plan = planRunEvent({ status: run.status, lastEventSeq: run.lastEventSeq }, known, fetched ? fetched.verdict : undefined);
+    let plan = planRunEvent({ status: run.status, lastEventSeq: run.lastEventSeq }, known, fetched ? fetched.verdict : undefined);
     // The run was not in flight a moment ago and is now: let the engine send the event again.
     if (plan.kind === 'needs_result') return reply(503, { error: 'retry' });
+
+    // A failure must not erase who decided: a waiting decision the engine holds is recorded, then the run fails.
+    const waiting = known.event === 'optimization.failed' && plan.kind === 'moved' && run.status === 'awaiting_approval'
+      ? run.pendingDecision ?? null : null;
+    if (waiting && !record) return reply(503, { error: 'retry' });     // it began waiting a moment ago
+    if (waiting && record && confirms(record, waiting)) {
+      const decided = adopted(waiting);
+      const rest = planRunEvent({ status: waiting.outcome, lastEventSeq: run.lastEventSeq }, known);
+      plan = {
+        kind: 'moved',
+        steps: [decided.step, ...(rest.kind === 'moved' ? rest.steps : [])],
+        patch: { ...(rest.kind === 'moved' ? rest.patch : {}), ...decided.patch },
+      };
+    }
 
     tx.create(markerRef, { event: known.event, seq: known.seq, receivedAt: FieldValue.serverTimestamp(), applied: plan.kind });
     if (plan.kind === 'stale') return reply(200, { ok: true, stale: true });
