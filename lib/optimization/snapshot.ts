@@ -22,7 +22,8 @@
  * the project it names is in the list.
  */
 import type { Project } from '@/lib/types';
-import { sha256Of } from './canonical';
+import { canonicalJson, sha256Of } from './canonical';
+import { MAX_CANDIDATES, MAX_COMMITMENTS, MAX_SNAPSHOT_BYTES, MAX_TEXT_LENGTH, MAX_TIME_LIMIT_S, MAX_WEIGHT } from './limits';
 import { CURRENCY_DECIMALS, SCORE_SCALE, budgetToMinor, scoreToScaled } from './money';
 import {
   BLOCKER_CODES, SCORE_DIMENSIONS, SNAPSHOT_KIND, SNAPSHOT_SCHEMA_VERSION,
@@ -55,7 +56,7 @@ export type BuildResult =
   | { ok: true; snapshot: PortfolioSnapshot; snapshotHash: string }
   | { ok: false; blockers: Blocker[]; inputErrors: InputError[] };
 
-export const MAX_TIME_LIMIT_S = 300;
+export { MAX_TIME_LIMIT_S };
 
 const COMMITMENT_STATUSES = ['active', 'delayed', 'on_hold'];
 
@@ -78,7 +79,7 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 function sortBlockers(blockers: Blocker[]): Blocker[] {
   const rank = (b: Blocker) => BLOCKER_CODES.indexOf(b.code);
-  const key = (b: Blocker) => [b.projectId ?? (b.projectIds || []).join(','), b.dimension ?? '', b.dependsOn ?? ''].join('\u0000');
+  const key = (b: Blocker) => [b.projectId ?? (b.projectIds || []).join(','), b.dimension ?? '', b.dependsOn ?? '', b.limit ?? ''].join('\u0000');
   return blockers.slice().sort((a, b) => rank(a) - rank(b) || byText(key(a), key(b)));
 }
 
@@ -109,13 +110,42 @@ function cycles(ids: string[], edges: Map<string, string[]>): string[][] {
   return found.sort((a, b) => byText(a[0], b[0]));
 }
 
+export interface Classified {
+  /** every project that has an id, by id */
+  byId: Map<string, SnapshotProject>;
+  /** planned, real, not left out — in id order */
+  candidates: SnapshotProject[];
+  /** active, delayed or on hold — in id order */
+  commitments: SnapshotProject[];
+  /** planned and real, kept out of this run by the director — in id order */
+  leftOut: SnapshotProject[];
+  /** completed, cancelled, deleted, templates, and anything with a status this model does not know */
+  ignored: number;
+}
+
+const real = (p: SnapshotProject) => !p.isDeleted && !p.isTemplate;
+
+/** Which project is what (see the note at the top). */
+export function classifyProjects(projects: SnapshotProject[], leftOutIds: readonly string[] = []): Classified {
+  const byId = new Map<string, SnapshotProject>();
+  (Array.isArray(projects) ? projects : []).forEach((p) => { if (isId(p?.id)) byId.set(p.id, p); });
+  const out = new Set(leftOutIds.filter(isId));
+  const all = Array.from(byId.values()).sort((a, b) => byText(a.id, b.id));
+  const planned = all.filter(p => real(p) && p.status === 'planned');
+  const candidates = planned.filter(p => !out.has(p.id));
+  const leftOut = planned.filter(p => out.has(p.id));
+  const commitments = all.filter(p => real(p) && COMMITMENT_STATUSES.includes(p.status));
+  return { byId, candidates, commitments, leftOut, ignored: all.length - planned.length - commitments.length };
+}
+
 export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInputs): BuildResult {
   const blockers: Blocker[] = [];
   const inputErrors: InputError[] = [];
 
   // ── what the director set ──────────────────────────────────────────────────
   const currency = inputs.currency;
-  if (typeof currency !== 'string' || CURRENCY_DECIMALS[currency] !== 2) inputErrors.push({ code: 'invalid_currency' });
+  const currencyOk = typeof currency === 'string' && Object.prototype.hasOwnProperty.call(CURRENCY_DECIMALS, currency);
+  if (!currencyOk) inputErrors.push({ code: 'invalid_currency' });
 
   const cap = inputs.budgetCapMinor;
   const capOk = Number.isSafeInteger(cap) && cap >= 0;
@@ -130,7 +160,7 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
     const given = objective.weights as Record<string, unknown>;
     const keys = Object.keys(given).sort(byText);
     const usable = keys.length > 0 && keys.every(k =>
-      (SCORE_DIMENSIONS as readonly string[]).includes(k) && Number.isSafeInteger(given[k]) && (given[k] as number) > 0);
+      (SCORE_DIMENSIONS as readonly string[]).includes(k) && Number.isSafeInteger(given[k]) && (given[k] as number) > 0 && (given[k] as number) <= MAX_WEIGHT);
     if (usable) {
       weights = {};
       keys.forEach((k) => { weights![k as ScoreDimension] = given[k] as number; });
@@ -140,20 +170,13 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
   const dimensions = weights ? (Object.keys(weights).sort(byText) as ScoreKey[]) : [];
 
   const maxSelected = inputs.maxSelected ?? null;
-  if (maxSelected !== null && !(Number.isSafeInteger(maxSelected) && maxSelected >= 0)) inputErrors.push({ code: 'invalid_max_selected' });
+  if (maxSelected !== null && !(Number.isSafeInteger(maxSelected) && maxSelected >= 0 && maxSelected <= MAX_CANDIDATES)) inputErrors.push({ code: 'invalid_max_selected' });
 
   const timeLimit = inputs.timeLimitS;
   if (!(Number.isSafeInteger(timeLimit) && timeLimit >= 1 && timeLimit <= MAX_TIME_LIMIT_S)) inputErrors.push({ code: 'invalid_time_limit' });
 
   // ── which project is what ──────────────────────────────────────────────────
-  const byId = new Map<string, SnapshotProject>();
-  projects.forEach((p) => { if (isId(p?.id)) byId.set(p.id, p); });
-  const real = (p: SnapshotProject) => !p.isDeleted && !p.isTemplate;
-  const leftOut = new Set((inputs.leftOut || []).filter(isId));
-
-  const all = Array.from(byId.values()).sort((a, b) => byText(a.id, b.id));
-  const candidates = all.filter(p => real(p) && p.status === 'planned' && !leftOut.has(p.id));
-  const commitments = all.filter(p => real(p) && COMMITMENT_STATUSES.includes(p.status));
+  const { byId, candidates, commitments } = classifyProjects(projects, inputs.leftOut || []);
   const candidateIds = new Set(candidates.map(p => p.id));
   const commitmentIds = new Set(commitments.map(p => p.id));
 
@@ -179,7 +202,7 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
   // ── money ──────────────────────────────────────────────────────────────────
   const cost = new Map<string, number>();
   candidates.concat(commitments).forEach((p) => {
-    if (isId(p.budgetCurrency) && p.budgetCurrency !== currency) {
+    if (currencyOk && isId(p.budgetCurrency) && p.budgetCurrency !== currency) {
       blockers.push({ code: 'mixed_currency', projectId: p.id, currency: p.budgetCurrency });
     }
     const r = budgetToMinor(p.budget);
@@ -196,6 +219,21 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
   }
 
   if (!candidates.length) blockers.push({ code: 'no_candidates' });
+
+  // ── what the engine refuses outright (limits.ts) ───────────────────────────
+  const ref = (p: SnapshotProject) => (typeof p.ref === 'string' ? p.ref : '');
+  if (candidates.length > MAX_CANDIDATES) {
+    blockers.push({ code: 'exceeds_limits', limit: 'candidates', value: candidates.length, max: MAX_CANDIDATES });
+  }
+  if (commitments.length > MAX_COMMITMENTS) {
+    blockers.push({ code: 'exceeds_limits', limit: 'commitments', value: commitments.length, max: MAX_COMMITMENTS });
+  }
+  candidates.concat(commitments).forEach((p) => {
+    const longest = Math.max(p.id.length, ref(p).length);
+    if (longest > MAX_TEXT_LENGTH) {
+      blockers.push({ code: 'exceeds_limits', limit: 'reference_length', projectId: p.id, value: longest, max: MAX_TEXT_LENGTH });
+    }
+  });
 
   // ── scores ─────────────────────────────────────────────────────────────────
   const scores = new Map<string, Partial<Record<ScoreKey, number>>>();
@@ -232,7 +270,6 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
   if (blockers.length || inputErrors.length) return { ok: false, blockers: sortBlockers(blockers), inputErrors };
 
   // ── the snapshot ───────────────────────────────────────────────────────────
-  const ref = (p: SnapshotProject) => (typeof p.ref === 'string' ? p.ref : '');
   const snapshot: PortfolioSnapshot = {
     schema_version: SNAPSHOT_SCHEMA_VERSION,
     kind: SNAPSHOT_KIND,
@@ -251,5 +288,9 @@ export function buildSnapshot(projects: SnapshotProject[], inputs: SnapshotInput
     constraints: { max_selected: maxSelected, mutually_exclusive: exclusive },
     solver: { time_limit_s: timeLimit, random_seed: 0, num_workers: 1 },
   };
+  const bytes = Buffer.byteLength(canonicalJson(snapshot), 'utf8');
+  if (bytes > MAX_SNAPSHOT_BYTES) {
+    return { ok: false, blockers: [{ code: 'exceeds_limits', limit: 'snapshot_bytes', value: bytes, max: MAX_SNAPSHOT_BYTES }], inputErrors: [] };
+  }
   return { ok: true, snapshot, snapshotHash: sha256Of(snapshot) };
 }
