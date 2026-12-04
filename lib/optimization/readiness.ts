@@ -20,6 +20,8 @@
  * Whether a plan exists at all (mandatory projects above the cap, say) is not
  * decided here. That is the engine's answer, INFEASIBLE with its diagnostics.
  */
+import { canonicalJson } from './canonical';
+import { MAX_RUN_CANDIDATES, MAX_STORED_SNAPSHOT_BYTES } from './limits';
 import { budgetToMinor, CURRENCY_DECIMALS } from './money';
 import {
   buildSnapshot, classifyProjects, type Classified, type SnapshotInputs, type SnapshotProject,
@@ -259,4 +261,26 @@ export function assessReadiness(projects: SnapshotProject[], body: unknown): Rea
   };
   if (!ready) return { status: 'blocked', report };
   return { status: 'ready', report, inputs: parsed.inputs!, snapshot: built!.snapshot, snapshotHash: built!.snapshotHash };
+}
+
+/**
+ * The verdict for a run this app is going to keep and apply: readiness, and the
+ * two limits that are storage's rather than the engine's (limits.ts). The
+ * readiness check and the run routes both use it, so "ready" on the form means
+ * the run can be started.
+ */
+export function assessRun(projects: SnapshotProject[], body: unknown): Readiness {
+  const r = assessReadiness(projects, body);
+  if (r.status !== 'ready') return r;
+  const blockers: ReportedBlocker[] = [];
+  const candidates = r.snapshot.candidates.length;
+  if (candidates > MAX_RUN_CANDIDATES) {
+    blockers.push({ code: 'exceeds_limits', limit: 'candidates', value: candidates, max: MAX_RUN_CANDIDATES, path: 'projects' });
+  }
+  const bytes = Buffer.byteLength(canonicalJson(r.snapshot), 'utf8');
+  if (bytes > MAX_STORED_SNAPSHOT_BYTES) {
+    blockers.push({ code: 'exceeds_limits', limit: 'snapshot_bytes', value: bytes, max: MAX_STORED_SNAPSHOT_BYTES, path: 'projects' });
+  }
+  if (!blockers.length) return r;
+  return { status: 'blocked', report: { ...r.report, status: 'blocked', blockers, snapshotHash: null } };
 }

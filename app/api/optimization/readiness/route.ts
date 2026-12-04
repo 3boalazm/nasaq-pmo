@@ -16,7 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { optimizationCaller } from '@/lib/optimization/access';
 import { loadOrgProjects } from '@/lib/optimization/projects';
-import { assessReadiness } from '@/lib/optimization/readiness';
+import { assessRun } from '@/lib/optimization/readiness';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,5 +35,5 @@ export async function POST(req: NextRequest) {
   }
 
   const projects = await loadOrgProjects(db, me.orgId);
-  return NextResponse.json(assessReadiness(projects, body).report);
+  return NextResponse.json(assessRun(projects, body).report);
 }

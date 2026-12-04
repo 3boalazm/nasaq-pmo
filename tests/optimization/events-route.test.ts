@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import golden from '../fixtures/optimization/portfolio-01.snapshot.json';
 import solved from '../fixtures/optimization/portfolio-01.result.json';
+import { readRun } from '@/lib/optimization/stored';
 import { memDb, type MemDb } from './_memDb';
 
 // The route reaches Firebase through lib/firebase/admin, and the engine through lib/nasaq/server.
@@ -36,7 +37,7 @@ beforeEach(() => {
   mem = memDb({
     [RUN_PATH]: {
       id: RUN_ID, orgId: ORG, kind: 'portfolio_selection', status: 'queued', solverStatus: null,
-      snapshotHash: golden.snapshot_hash, snapshot: golden.snapshot, resultHash: null, result: null, lastEventSeq: 0,
+      snapshotHash: golden.snapshot_hash, snapshotJson: JSON.stringify(golden.snapshot), resultHash: null, resultJson: null, lastEventSeq: 0,
     },
     [`nasaqLinks/${PROJECT}`]: { orgId: ORG },
     [PROJECT_PATH]: { name: { ar: 'مشروع', en: 'Project' }, clientId: 'c1', projectManagerId: 'u-pm', progressPercentage: 0 },
@@ -71,7 +72,7 @@ const runEvent = (event: string, patch: Record<string, unknown> = {}) => ({
 const projectEvent = (event: string, patch: Record<string, unknown> = {}) => ({
   event, external_id: PROJECT, project_id: 'exec-9', summary: null, data: {}, ts: Number(nowTs()), ...patch,
 });
-const run = () => mem.get(RUN_PATH)!;
+const run = () => readRun(mem.get(RUN_PATH)!) as unknown as Record<string, any>;
 
 describe('who may send an event', () => {
   it.each([

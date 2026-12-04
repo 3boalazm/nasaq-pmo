@@ -18,3 +18,15 @@ export const MAX_TEXT_LENGTH = 200;
 /** The canonical snapshot, in UTF-8 bytes. */
 export const MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
 export const MAX_TIME_LIMIT_S = 300;
+
+/*
+ * The next ones are not the engine's: they are what one Firestore document and
+ * one transaction hold, so that a run which is sent can also be stored and
+ * applied whole.
+ */
+/** Apply writes every candidate, the run and its audit entry in one transaction (Firestore: 500 writes). */
+export const MAX_RUN_CANDIDATES = 450;
+/** The snapshot, the result and the director's inputs live in the run's own document (Firestore: 1 MiB). */
+export const MAX_STORED_SNAPSHOT_BYTES = 600 * 1024;
+export const MAX_STORED_RESULT_BYTES = 200 * 1024;
+export const MAX_INPUTS_BYTES = 64 * 1024;
