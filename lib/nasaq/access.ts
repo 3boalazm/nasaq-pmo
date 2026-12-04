@@ -29,6 +29,11 @@ export async function caller(req: NextRequest): Promise<{ uid: string } | NextRe
  * records nasaqLinks/{projectId} -> orgId so events from نسق can find the
  * project later (api/nasaq/events). Platform admins may open any org's project
  * only through their own org, like everyone else.
+ *
+ * نسق knows a PMO project by its id alone, and organisations choose their own
+ * project ids. So a link stays with the organisation that made it: to anyone
+ * else holding the same id, the project is not found. Moving a project between
+ * organisations means deleting its link first.
  */
 export async function projectInCallersOrg(uid: string, projectId: string):
     Promise<{ role: string; orgId: string } | NextResponse> {
@@ -42,8 +47,17 @@ export async function projectInCallersOrg(uid: string, projectId: string):
   }
   const project = await db.doc(`organizations/${orgId}/projects/${projectId}`).get();
   if (!project.exists) return NextResponse.json({ error: 'not_found' }, { status: 404 });
-  await db.doc(`nasaqLinks/${projectId}`).set(
-    { orgId, projectId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+  const link = db.doc(`nasaqLinks/${projectId}`);
+  const ours = await db.runTransaction(async (tx) => {
+    const holder = String((await tx.get(link)).data()?.orgId || '');
+    if (holder && holder !== orgId) return false;
+    tx.set(link, { orgId, projectId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return true;
+  });
+  if (!ours) {
+    console.warn(`nasaq link refused: ${projectId} is linked to another organisation than ${orgId}`);
+    return NextResponse.json({ error: 'not_found' }, { status: 404 });
+  }
   return { role: String(profile.role || ''), orgId };
 }
 
