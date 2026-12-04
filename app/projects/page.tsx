@@ -18,7 +18,7 @@ import type { Project, ProjectStatus, Client, RAGStatus, ProjectClassification }
 import { AppShell } from '@/components/shell/Shell';
 import {
   PageHeader, Button, PillTabs, FilterBar, SelectPill, DataTable, StepDots, StatusChip, Chip, Card, Stagger, Rise,
-  KpiCard, EmptyState, ErrorState, PageSkeleton, PROJECT_STATUS, RAG, tx, fmtDate, fmtMoney, cn, useLoad,
+  KpiCard, EmptyState, ErrorState, PageSkeleton, PROJECT_STATUS, RAG, tx, fmtDate, fmtBudget, cn, useLoad,
   motion, EASE, type Column, type Lang,
 } from '@/components/nq';
 
@@ -241,7 +241,7 @@ function ProjectTile({ p, client, lang, onOpen }: { p: Project; client: string; 
         </div>
         <div className="flex items-center justify-between">
           <StepDots total={4} current={stageOf(p)} labels={STAGES[lang]} />
-          {p.budget ? <Chip size="xs">{fmtMoney(p.budget, lang)} {isAr ? 'ر.س' : 'SAR'}</Chip> : null}
+          {p.budget ? <Chip size="xs">{fmtBudget(p.budget, lang)} {isAr ? 'ر.س' : 'SAR'}</Chip> : null}
         </div>
       </div>
     </motion.button>

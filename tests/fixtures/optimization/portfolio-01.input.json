@@ -1,0 +1,34 @@
+{
+  "note": "Invented projects, not data from any organization. Input to the snapshot builder; the expected output is portfolio-01.snapshot.json.",
+  "projects": [
+    { "id": "p_a1", "ref": "PRJ-001", "status": "planned", "budget": 4.35,
+      "strategicScore": { "overall": 82, "strategicAlignment": 95, "businessValue": 70, "riskReduction": 40, "innovationImpact": 88 } },
+    { "id": "p_b2", "ref": "PRJ-002", "status": "planned", "budget": 12.5,
+      "strategicScore": { "overall": 74, "strategicAlignment": 80.5, "businessValue": 66, "riskReduction": 55.25, "innovationImpact": 60 },
+      "dependencies": ["p_run", "p_done", "p_a1", "p_a1"] },
+    { "id": "p_c3", "ref": "PRJ-003", "status": "planned", "budget": 0.30000000000000004, "budgetCurrency": "SAR",
+      "strategicScore": { "overall": 61, "strategicAlignment": 50, "businessValue": 100, "riskReduction": 0, "innovationImpact": 72 } },
+    { "id": "p_d4", "ref": "PRJ-004", "status": "planned", "budget": 7,
+      "strategicScore": { "overall": 90, "strategicAlignment": 91, "businessValue": 89, "riskReduction": 77, "innovationImpact": 64, "resourceEfficiency": 12 },
+      "dependencies": ["p_c3"] },
+    { "id": "p_run", "ref": "PRJ-010", "status": "active", "budget": 6.2, "actualCost": 2.9, "dependencies": ["p_gone"] },
+    { "id": "p_hold", "ref": "PRJ-011", "status": "on_hold", "budget": 1.005 },
+    { "id": "p_late", "ref": "PRJ-012", "status": "delayed", "budget": 3 },
+    { "id": "p_done", "ref": "PRJ-020", "status": "completed", "budget": 9 },
+    { "id": "p_x", "ref": "PRJ-021", "status": "cancelled" },
+    { "id": "p_del", "ref": "PRJ-022", "status": "planned", "budget": 5, "isDeleted": true },
+    { "id": "p_tpl", "ref": "TPL-001", "status": "planned", "isTemplate": true }
+  ],
+  "inputs": {
+    "currency": "SAR",
+    "budgetCapMinor": 2500000000,
+    "objective": {
+      "mode": "weighted_dimensions",
+      "weights": { "strategic_alignment": 40, "business_value": 25, "risk_reduction": 20, "innovation_impact": 15 }
+    },
+    "mandatory": ["p_c3"],
+    "mutuallyExclusive": [["p_d4", "p_b2"]],
+    "maxSelected": null,
+    "timeLimitS": 30
+  }
+}

@@ -36,7 +36,7 @@ import {
   Breadcrumbs, Button, Card, Chip, StatusChip, Stagger, Rise, Alert, Textarea, ErrorState, PageSkeleton,
   StatStrip, SplitProgress, CompareSlider, Legend, HeroChip,
   REPORT_STATUS, RAG, PROJECT_STATUS, DELIVERABLE_STATUS, PRIORITY, C,
-  tx, fmtDate, fmtMoney, fmtNum, cn, motion, EASE, type Lang,
+  tx, fmtDate, fmtBudget, fmtNum, cn, motion, EASE, type Lang,
 } from '@/components/nq';
 
 const PAGE_TITLE = { ar: 'التقرير', en: 'Report' };
@@ -456,7 +456,7 @@ function BudgetCompare({ projects, lang }: { projects: Project[]; lang: Lang }) 
             <span className="h-2.5 rounded-full bg-surface-3 overflow-hidden">
               <span className={cn('block h-full rounded-full', kind === 'planned' ? 'bg-ink-3/60' : 'bg-brand')} style={{ width: `${(v / max) * 100}%` }} />
             </span>
-            <span className="num text-ink font-medium w-16 text-end">{fmtMoney(v, lang)}</span>
+            <span className="num text-ink font-medium w-16 text-end">{fmtBudget(v, lang)}</span>
           </div>
         );
       })}
@@ -472,8 +472,8 @@ function BudgetCompare({ projects, lang }: { projects: Project[]; lang: Lang }) 
         beforeLabel={isAr ? 'المخطط' : 'Planned'} afterLabel={isAr ? 'الفعلي' : 'Actual'}
         before={panel('planned')} after={panel('actual')} />
       <div className="flex flex-wrap gap-x-6 gap-y-1 mt-3 text-[12px] text-ink-3">
-        <span>{isAr ? 'إجمالي المخطط:' : 'Total planned:'} <span className="num text-ink font-medium">{fmtMoney(totalBudget, lang)}</span></span>
-        <span>{isAr ? 'إجمالي الفعلي:' : 'Total actual:'} <span className={cn('num font-medium', totalActual > totalBudget ? 'text-bad' : 'text-ink')}>{fmtMoney(totalActual, lang)}</span></span>
+        <span>{isAr ? 'إجمالي المخطط:' : 'Total planned:'} <span className="num text-ink font-medium">{fmtBudget(totalBudget, lang)}</span></span>
+        <span>{isAr ? 'إجمالي الفعلي:' : 'Total actual:'} <span className={cn('num font-medium', totalActual > totalBudget ? 'text-bad' : 'text-ink')}>{fmtBudget(totalActual, lang)}</span></span>
       </div>
     </div>
   );

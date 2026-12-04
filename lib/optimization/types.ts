@@ -1,0 +1,203 @@
+/**
+ * Decision Intelligence — the data model.
+ *
+ * Two places:
+ *   - the snapshot: what leaves نسق PMO for the engine. Integers only, no names,
+ *     no people, no free text (contract: portfolio selection v1.0).
+ *   - Firestore: optimizationRuns and optimizationProfiles. Top-level collections
+ *     with an orgId field, NOT under organizations/{orgId}: the catch-all rule
+ *     there lets every active member read and every internal role write, and a
+ *     more specific rule cannot take that away. Clients never write these;
+ *     every write goes through an API route with the Admin SDK (firestore.rules).
+ */
+
+// ── Snapshot (portfolio selection v1.0) ──────────────────────────────────────
+
+export const SNAPSHOT_SCHEMA_VERSION = '1.0';
+export const SNAPSHOT_KIND = 'portfolio_selection';
+
+/** The seven StrategicScore dimensions, as the contract names them. */
+export const SCORE_DIMENSIONS = [
+  'strategic_alignment', 'business_value', 'risk_reduction', 'regulatory_compliance',
+  'innovation_impact', 'resource_efficiency', 'stakeholder_benefit',
+] as const;
+export type ScoreDimension = (typeof SCORE_DIMENSIONS)[number];
+/** In overall_only mode the single score, and the single weight, is `overall`. */
+export type ScoreKey = ScoreDimension | 'overall';
+
+export type ObjectiveMode = 'weighted_dimensions' | 'overall_only';
+
+export interface SnapshotCandidate {
+  project_id: string;
+  ref: string;
+  cost_minor: number;
+  scores: Partial<Record<ScoreKey, number>>;
+  mandatory: boolean;
+  depends_on: string[];
+}
+
+export interface SnapshotCommitment {
+  project_id: string;
+  ref: string;
+  cost_minor: number;
+}
+
+export interface PortfolioSnapshot {
+  schema_version: typeof SNAPSHOT_SCHEMA_VERSION;
+  kind: typeof SNAPSHOT_KIND;
+  currency: string;
+  budget_cap_minor: number;
+  objective: {
+    mode: ObjectiveMode;
+    score_scale: number;
+    weights: Partial<Record<ScoreKey, number>>;
+  };
+  candidates: SnapshotCandidate[];
+  commitments: SnapshotCommitment[];
+  constraints: {
+    max_selected: number | null;
+    mutually_exclusive: string[][];
+  };
+  solver: { time_limit_s: number; random_seed: number; num_workers: number };
+}
+
+// ── Readiness ────────────────────────────────────────────────────────────────
+
+/** In the order they are reported. */
+export const BLOCKER_CODES = [
+  'missing_budget', 'missing_score', 'score_out_of_range',
+  'unknown_dependency', 'dependency_unavailable', 'dependency_outside_snapshot', 'dependency_cycle',
+  'mixed_currency', 'no_candidates', 'commitments_exceed_cap', 'cost_overflow',
+] as const;
+export type BlockerCode = (typeof BLOCKER_CODES)[number];
+
+/** Something in the organization's data that stops a run. Nothing is guessed around it. */
+export interface Blocker {
+  code: BlockerCode;
+  projectId?: string;
+  /** dependency_cycle: the projects in the cycle */
+  projectIds?: string[];
+  /** missing_score, score_out_of_range */
+  dimension?: ScoreKey;
+  /** the dependency blockers */
+  dependsOn?: string;
+  /** mixed_currency: the currency found on the project */
+  currency?: string;
+  /** commitments_exceed_cap */
+  committedMinor?: number;
+  capMinor?: number;
+}
+
+export type InputErrorCode =
+  | 'invalid_currency' | 'invalid_budget_cap' | 'invalid_objective' | 'invalid_time_limit'
+  | 'invalid_max_selected' | 'unknown_mandatory' | 'unknown_exclusion_member' | 'invalid_exclusion_group';
+
+/** Something in what the director set for this run that cannot be used as given. */
+export interface InputError {
+  code: InputErrorCode;
+  ids?: string[];
+}
+
+// ── Firestore ────────────────────────────────────────────────────────────────
+
+export const OPTIMIZATION_RUNS = 'optimizationRuns';
+export const OPTIMIZATION_PROFILES = 'optimizationProfiles';
+/** Subcollections of a run. No client reads or writes either. */
+export const RUN_EVENTS = 'events';
+export const RUN_AUDIT = 'audit';
+
+export const RUN_STATUSES = [
+  'draft', 'validating', 'blocked', 'queued', 'running', 'solved', 'awaiting_approval', 'approved',
+  'applied', 'infeasible', 'failed', 'cancelled', 'rejected', 'expired',
+] as const;
+export type RunStatus = (typeof RUN_STATUSES)[number];
+
+export const TERMINAL_RUN_STATUSES: readonly RunStatus[] =
+  ['infeasible', 'failed', 'cancelled', 'rejected', 'applied', 'expired'];
+
+/** CP-SAT's own status. Kept apart from RunStatus: FEASIBLE is not OPTIMAL. */
+export type SolverStatus = 'OPTIMAL' | 'FEASIBLE' | 'INFEASIBLE' | 'UNKNOWN' | 'MODEL_INVALID';
+
+export type RunFailureReason =
+  | 'solver_unavailable' | 'verification_failed' | 'model_invalid' | 'solver_unknown'
+  | 'snapshot_rejected' | 'result_rejected' | 'internal';
+
+/** Firestore timestamps on the server, ISO strings once serialized for the client. */
+export type Stamp = unknown;
+
+export interface RunDecision {
+  outcome: 'approved' | 'rejected';
+  by: string;
+  at: Stamp;
+  rationale: string;
+  /** Required to approve a FEASIBLE result. */
+  acknowledgedNotOptimal: boolean;
+}
+
+export interface RunApplied {
+  by: string;
+  at: Stamp;
+  hashAtApply: string;
+  changes: { projectId: string; outcome: 'selected' | 'not_selected' }[];
+}
+
+/** optimizationRuns/{runId} */
+export interface OptimizationRun {
+  /** Generated here; also the engine's external id for the run. */
+  id: string;
+  /** From the caller's profile. Never from a request body. */
+  orgId: string;
+  kind: typeof SNAPSHOT_KIND;
+  status: RunStatus;
+  solverStatus: SolverStatus | null;
+  /** Set with status 'failed'. */
+  reason?: RunFailureReason;
+  snapshotHash: string | null;
+  /** Stored whole. Does not change after 'queued'. */
+  snapshot: PortfolioSnapshot | null;
+  resultHash: string | null;
+  result: Record<string, unknown> | null;
+  profileId?: string;
+  parentRunId?: string;
+  scenarioLabel?: string;
+  blockers: Blocker[];
+  requestedBy: string;
+  requestedAt: Stamp;
+  decision?: RunDecision;
+  applied?: RunApplied;
+  aidosRunId?: string;
+  /** Highest event sequence applied. */
+  lastEventSeq: number;
+  expiresAt?: Stamp;
+  createdAt: Stamp;
+  updatedAt: Stamp;
+}
+
+/** optimizationProfiles/{profileId} — reusable settings. A run copies them; editing never changes a past run. */
+export interface OptimizationProfile {
+  id: string;
+  orgId: string;
+  name: string;
+  currency: string;
+  objective:
+    | { mode: 'weighted_dimensions'; weights: Partial<Record<ScoreDimension, number>> }
+    | { mode: 'overall_only' };
+  maxSelected: number | null;
+  timeLimitS: number;
+  createdBy: string;
+  createdAt: Stamp;
+  updatedAt: Stamp;
+}
+
+/** optimizationRuns/{runId}/audit/{autoId} — one entry per transition, append-only. */
+export interface RunAuditEntry {
+  at: Stamp;
+  /** A user id, or 'aidos'. */
+  actor: string;
+  action: string;
+  from: RunStatus | null;
+  to: RunStatus;
+  snapshotHash: string | null;
+  resultHash: string | null;
+  detail?: Record<string, unknown>;
+}

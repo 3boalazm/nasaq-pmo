@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "emulators": "firebase emulators:start --import=./emulator-data --export-on-exit",
     "dev:full": "concurrently \"npm run emulators\" \"npm run dev\"",
     "test:rules": "node scripts/test-rules.js"
@@ -58,6 +59,7 @@
     "eslint-config-next": "14.2.3",
     "firebase-tools": "^13.11.2",
     "postcss": "^8.4.38",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "vitest": "^2.1.9"
   }
 }

@@ -1,0 +1,111 @@
+{
+  "note": "Expected output of the snapshot builder for portfolio-01.input.json. `canonical` is the exact text that is hashed. The AI-DOS tests hash the same snapshot; change both copies or neither.",
+  "snapshot": {
+    "schema_version": "1.0",
+    "kind": "portfolio_selection",
+    "currency": "SAR",
+    "budget_cap_minor": 2500000000,
+    "objective": {
+      "mode": "weighted_dimensions",
+      "score_scale": 100,
+      "weights": {
+        "business_value": 25,
+        "innovation_impact": 15,
+        "risk_reduction": 20,
+        "strategic_alignment": 40
+      }
+    },
+    "candidates": [
+      {
+        "project_id": "p_a1",
+        "ref": "PRJ-001",
+        "cost_minor": 435000000,
+        "scores": {
+          "business_value": 7000,
+          "innovation_impact": 8800,
+          "risk_reduction": 4000,
+          "strategic_alignment": 9500
+        },
+        "mandatory": false,
+        "depends_on": []
+      },
+      {
+        "project_id": "p_b2",
+        "ref": "PRJ-002",
+        "cost_minor": 1250000000,
+        "scores": {
+          "business_value": 6600,
+          "innovation_impact": 6000,
+          "risk_reduction": 5525,
+          "strategic_alignment": 8050
+        },
+        "mandatory": false,
+        "depends_on": [
+          "p_a1",
+          "p_run"
+        ]
+      },
+      {
+        "project_id": "p_c3",
+        "ref": "PRJ-003",
+        "cost_minor": 30000000,
+        "scores": {
+          "business_value": 10000,
+          "innovation_impact": 7200,
+          "risk_reduction": 0,
+          "strategic_alignment": 5000
+        },
+        "mandatory": true,
+        "depends_on": []
+      },
+      {
+        "project_id": "p_d4",
+        "ref": "PRJ-004",
+        "cost_minor": 700000000,
+        "scores": {
+          "business_value": 8900,
+          "innovation_impact": 6400,
+          "risk_reduction": 7700,
+          "strategic_alignment": 9100
+        },
+        "mandatory": false,
+        "depends_on": [
+          "p_c3"
+        ]
+      }
+    ],
+    "commitments": [
+      {
+        "project_id": "p_hold",
+        "ref": "PRJ-011",
+        "cost_minor": 100500000
+      },
+      {
+        "project_id": "p_late",
+        "ref": "PRJ-012",
+        "cost_minor": 300000000
+      },
+      {
+        "project_id": "p_run",
+        "ref": "PRJ-010",
+        "cost_minor": 620000000
+      }
+    ],
+    "constraints": {
+      "max_selected": null,
+      "mutually_exclusive": [
+        [
+          "p_b2",
+          "p_d4"
+        ]
+      ]
+    },
+    "solver": {
+      "time_limit_s": 30,
+      "random_seed": 0,
+      "num_workers": 1
+    }
+  },
+  "canonical": "{\"budget_cap_minor\":2500000000,\"candidates\":[{\"cost_minor\":435000000,\"depends_on\":[],\"mandatory\":false,\"project_id\":\"p_a1\",\"ref\":\"PRJ-001\",\"scores\":{\"business_value\":7000,\"innovation_impact\":8800,\"risk_reduction\":4000,\"strategic_alignment\":9500}},{\"cost_minor\":1250000000,\"depends_on\":[\"p_a1\",\"p_run\"],\"mandatory\":false,\"project_id\":\"p_b2\",\"ref\":\"PRJ-002\",\"scores\":{\"business_value\":6600,\"innovation_impact\":6000,\"risk_reduction\":5525,\"strategic_alignment\":8050}},{\"cost_minor\":30000000,\"depends_on\":[],\"mandatory\":true,\"project_id\":\"p_c3\",\"ref\":\"PRJ-003\",\"scores\":{\"business_value\":10000,\"innovation_impact\":7200,\"risk_reduction\":0,\"strategic_alignment\":5000}},{\"cost_minor\":700000000,\"depends_on\":[\"p_c3\"],\"mandatory\":false,\"project_id\":\"p_d4\",\"ref\":\"PRJ-004\",\"scores\":{\"business_value\":8900,\"innovation_impact\":6400,\"risk_reduction\":7700,\"strategic_alignment\":9100}}],\"commitments\":[{\"cost_minor\":100500000,\"project_id\":\"p_hold\",\"ref\":\"PRJ-011\"},{\"cost_minor\":300000000,\"project_id\":\"p_late\",\"ref\":\"PRJ-012\"},{\"cost_minor\":620000000,\"project_id\":\"p_run\",\"ref\":\"PRJ-010\"}],\"constraints\":{\"max_selected\":null,\"mutually_exclusive\":[[\"p_b2\",\"p_d4\"]]},\"currency\":\"SAR\",\"kind\":\"portfolio_selection\",\"objective\":{\"mode\":\"weighted_dimensions\",\"score_scale\":100,\"weights\":{\"business_value\":25,\"innovation_impact\":15,\"risk_reduction\":20,\"strategic_alignment\":40}},\"schema_version\":\"1.0\",\"solver\":{\"num_workers\":1,\"random_seed\":0,\"time_limit_s\":30}}",
+  "snapshot_hash": "sha256:c2d26e6d9892cee6662865a2a4873ee1baadcdf1d01526163a6d0e371e7a5101"
+}

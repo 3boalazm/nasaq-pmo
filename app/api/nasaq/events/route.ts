@@ -27,7 +27,8 @@ const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v : '').slice(0
 export async function POST(req: NextRequest) {
   const secret = process.env.NASAQ_API_KEY || '';
   const db = adminDb();
-  if (!secret || !db) return NextResponse.json({ error: 'not_configured' }, { status: 503 });
+  // No engine address (lib/nasaq/server.ts): nothing here can link back to it.
+  if (!secret || !db || !NASAQ_URL) return NextResponse.json({ error: 'not_configured' }, { status: 503 });
 
   const raw = await req.text();
   const ok = verifySignature(secret, req.headers.get('x-nasaq-timestamp') || '', raw,

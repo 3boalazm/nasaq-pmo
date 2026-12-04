@@ -1,0 +1,15 @@
+{
+  "note": "Project.budget (a decimal, in millions of SAR) to halalas. The same table is used by the AI-DOS tests; change both copies or neither.",
+  "cases": [
+    { "budget": 0, "minor": 0 },
+    { "budget": 4.35, "minor": 435000000 },
+    { "budget": 0.30000000000000004, "minor": 30000000 },
+    { "budget": 1.005, "minor": 100500000 },
+    { "budget": 12.345, "minor": 1234500000 },
+    { "budget": 0.001, "minor": 100000 },
+    { "budget": 0.00000001, "minor": 1 },
+    { "budget": 181, "minor": 18100000000 },
+    { "budget": 2500.75, "minor": 250075000000 },
+    { "budget": 99999.999, "minor": 9999999900000 }
+  ]
+}

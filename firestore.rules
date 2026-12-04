@@ -253,6 +253,29 @@ service cloud.firestore {
       }
     }
 
+    // ─── Decision Intelligence: optimization runs and profiles ────────────────
+    // Top-level on purpose, with an orgId field. Under organizations/{orgId} the
+    // catch-all above would let every active member read a run — client roles
+    // included — and every internal role write one, and a narrower rule cannot
+    // take a permission away.
+    //
+    // Read: the three management roles, own organization only (no platform
+    // shortcut across organizations). Write: nobody; every write is made by an
+    // API route with the Admin SDK. A run's events and audit trail are not read
+    // by clients at all.
+    match /optimizationRuns/{runId} {
+      allow read:  if isAdminRole() && resource.data.orgId == userOrgId();
+      allow write: if false;
+
+      match /{sub=**} {
+        allow read, write: if false;
+      }
+    }
+    match /optimizationProfiles/{profileId} {
+      allow read:  if isAdminRole() && resource.data.orgId == userOrgId();
+      allow write: if false;
+    }
+
     // ─── Top-level safety net (keeps old queries working) ────────────────────
     // These match direct collection queries that don't go through organizations/.
     // Kept for backward compatibility; data should live under organizations/.
