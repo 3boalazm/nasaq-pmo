@@ -2,34 +2,46 @@ rules_version = '2';
 /**
  * Firebase Storage Rules — PMO Strategy Execution Platform
  *
- * MVP Security Model:
- * - Any authenticated user can read/write within /organizations/
- * - File size capped at 50 MB
- * - Only images and PDFs accepted
+ * An organization's files are reached by its own active members, and by the
+ * platform admin. Who the caller is comes from their profile in Firestore
+ * (users/{uid}), read here with firestore.get(): the first deployment asks to
+ * let the Storage rules service read Firestore, and without that permission
+ * every request under /organizations/ is refused.
  *
- * TODO (Production): Implement Firebase Custom Claims to enforce orgId and role
- * at the token level.
- *
- * Steps to implement custom claims (via Cloud Functions):
- *   1. onCreate trigger sets auth.token.orgId and auth.token.role from Firestore profile
- *   2. Replace `request.auth != null` below with:
- *      `request.auth.token.orgId == orgId && request.auth.token.role in ['pmo_director',...]`
- *   3. Run `firebase deploy --only functions` and re-login all existing users
- *
- * WHY NOT FIRESTORE READS IN STORAGE RULES?
- * Storage rules do not support firestore.get() like Firestore rules do.
- * Custom claims are the correct pattern for role-based storage access.
+ * Client roles read. Internal roles also add and replace files: images and
+ * PDFs, up to 50 MB. Nobody deletes from the browser.
  */
 
 service firebase.storage {
   match /b/{bucket}/o {
 
+    function profile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+    function isActiveUser() {
+      return request.auth != null && profile().isActive == true;
+    }
+    function isPlatformAdmin() {
+      return isActiveUser() && profile().role == 'platform_admin';
+    }
+    function isMemberOf(orgId) {
+      return isActiveUser() && profile().orgId == orgId;
+    }
+    function isInternalOf(orgId) {
+      return isMemberOf(orgId) && profile().role in [
+        'org_admin', 'pmo_director',
+        'consultant', 'project_manager', 'team_member', 'project_sponsor'
+      ];
+    }
+    function isAcceptableFile() {
+      return request.resource.size <= 50 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(png|jpeg|jpg|gif|webp)|application/pdf');
+    }
+
     // Organization documents and attachments
     match /organizations/{orgId}/{allPaths=**} {
-      allow read:  if request.auth != null;
-      allow write: if request.auth != null
-        && request.resource.size <= 50 * 1024 * 1024
-        && request.resource.contentType.matches('image/(png|jpeg|jpg|gif|webp)|application/pdf');
+      allow read: if isMemberOf(orgId) || isPlatformAdmin();
+      allow create, update: if (isInternalOf(orgId) || isPlatformAdmin()) && isAcceptableFile();
     }
 
     // Public assets (logos, etc.) — read-only for everyone
