@@ -67,7 +67,7 @@ export interface PortfolioSnapshot {
 export const BLOCKER_CODES = [
   'missing_budget', 'missing_score', 'score_out_of_range',
   'unknown_dependency', 'dependency_unavailable', 'dependency_outside_snapshot', 'dependency_cycle',
-  'mixed_currency', 'no_candidates', 'commitments_exceed_cap', 'cost_overflow',
+  'mixed_currency', 'no_candidates', 'commitments_exceed_cap', 'cost_overflow', 'exceeds_limits',
 ] as const;
 export type BlockerCode = (typeof BLOCKER_CODES)[number];
 
@@ -86,15 +86,26 @@ export interface Blocker {
   /** commitments_exceed_cap */
   committedMinor?: number;
   capMinor?: number;
+  /** exceeds_limits: which of the engine's limits (limits.ts), what was found, and the most it takes */
+  limit?: 'candidates' | 'commitments' | 'reference_length' | 'snapshot_bytes';
+  value?: number;
+  max?: number;
 }
 
-export type InputErrorCode =
-  | 'invalid_currency' | 'invalid_budget_cap' | 'invalid_objective' | 'invalid_time_limit'
-  | 'invalid_max_selected' | 'unknown_mandatory' | 'unknown_exclusion_member' | 'invalid_exclusion_group';
+/** In the order they are reported. */
+export const INPUT_ERROR_CODES = [
+  'invalid_request', 'unknown_field',
+  'invalid_currency', 'invalid_budget_cap', 'invalid_objective',
+  'invalid_mandatory', 'unknown_mandatory', 'invalid_left_out', 'unknown_left_out',
+  'invalid_exclusion_group', 'unknown_exclusion_member',
+  'invalid_max_selected', 'invalid_time_limit',
+] as const;
+export type InputErrorCode = (typeof INPUT_ERROR_CODES)[number];
 
 /** Something in what the director set for this run that cannot be used as given. */
 export interface InputError {
   code: InputErrorCode;
+  /** the project ids, or for unknown_field the field names, it is about */
   ids?: string[];
 }
 
