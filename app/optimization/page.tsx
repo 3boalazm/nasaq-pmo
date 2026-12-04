@@ -12,7 +12,7 @@ import {
   PageHeader, Card, CardHead, Stagger, Rise, KpiCard, Button, StatusChip, EmptyState, ErrorState, PageSkeleton,
   OPTIMIZATION_RUN_STATUS, useLoad, type Lang,
 } from '@/components/nq';
-import { EngineNote, PAGE_ROLES, RunsTable, ViewOnlyNote, runHref, runTitle } from '@/components/optimization/common';
+import { EngineNote, LimitNote, PAGE_ROLES, RunsTable, ViewOnlyNote, runHref, runTitle } from '@/components/optimization/common';
 
 const PAGE_TITLE = { ar: 'ذكاء القرار', en: 'Decision Intelligence' };
 
@@ -50,6 +50,7 @@ function Overview({ runs, engineConfigured, lang, acts }: { runs: OptimizationRu
           : 'Choosing a project portfolio within a budget cap: a solver computes it, a person decides and applies it.'} />
       {!acts && <ViewOnlyNote lang={lang} />}
       {!engineConfigured && <EngineNote lang={lang} />}
+      <LimitNote count={runs.length} lang={lang} />
 
       {runs.length === 0 ? (
         <Card>

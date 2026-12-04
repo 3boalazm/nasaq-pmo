@@ -5,21 +5,22 @@ import React from 'react';
 import Link from 'next/link';
 import { CheckCircle2, TriangleAlert } from 'lucide-react';
 import type { InputError, OptimizationRun } from '@/lib/optimization/types';
-import { blockerSentence, fixLink, INPUT_ERROR_SENTENCE } from '@/lib/optimization/view';
+import { blockerSentence, fixLink, INPUT_ERROR_SENTENCE, unlistedBlockers } from '@/lib/optimization/view';
 import { Alert, Card, CardHead, fmtNum, type Lang } from '@/components/nq';
 import { Ref, moneyIn, type ProjectLabel } from './common';
 
 type StoredBlocker = OptimizationRun['blockers'][number] & { path?: string; ref?: string };
 type StoredInputError = InputError & { path?: string };
 
-export function ReadinessList({ blockers, inputErrors, labels, currency, lang }: {
-  blockers: StoredBlocker[]; inputErrors: StoredInputError[]; labels: (id: string) => ProjectLabel; currency: string; lang: Lang;
+export function ReadinessList({ blockers, total, inputErrors, labels, currency, lang }: {
+  blockers: StoredBlocker[]; total?: number; inputErrors: StoredInputError[]; labels: (id: string) => ProjectLabel; currency: string; lang: Lang;
 }) {
   const isAr = lang === 'ar';
   const money = moneyIn(currency, lang);
   const num = (n: number) => fmtNum(n, lang);
   const nameOf = (id: string) => labels(id).name;
   if (!blockers.length && !inputErrors.length) return null;
+  const unlisted = unlistedBlockers(blockers.length, total, num);
   return (
     <Card className="mb-4">
       <CardHead icon={<TriangleAlert className="size-4 text-warn" />}
@@ -43,6 +44,7 @@ export function ReadinessList({ blockers, inputErrors, labels, currency, lang }:
           );
         })}
       </ul>
+      {unlisted && <p className="text-[12.5px] text-ink-3 mt-3">{unlisted[lang]}</p>}
     </Card>
   );
 }

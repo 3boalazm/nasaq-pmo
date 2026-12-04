@@ -32,6 +32,10 @@ export type Num = (n: number) => string;
 
 export const majorOf = (minor: number) => minor / MINOR_PER_MAJOR;
 
+/** An amount in minor units, written out. Not shortened: two amounts that differ must not read the same. */
+export const amountText = (minor: number, lang: keyof L) =>
+  majorOf(minor).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { maximumFractionDigits: 2 });
+
 // ── who ──────────────────────────────────────────────────────────────────────
 
 export const SECTION_ROLES = ['platform_admin', 'org_admin', 'pmo_director'] as const;
@@ -113,6 +117,22 @@ export function noResponse(run: Pick<OptimizationRun, 'status' | 'requestedAt' |
   if (!Number.isFinite(sent)) return false;
   const limit = run.snapshot?.solver.time_limit_s ?? 0;
   return now.getTime() - sent > (limit + SILENCE_MARGIN_S) * 1000;
+}
+
+/** What to say about the engine's part in the last read. Nothing when it answered, or was not needed. */
+export function engineNotice(engine: string | undefined): L | null {
+  switch (engine) {
+    case 'unreachable':
+      return l('تعذّر سؤال المحرك الآن. الحالة المعروضة هي آخر ما سُجّل هنا.', 'The engine could not be asked just now. What is shown is the last state recorded here.');
+    case 'unknown_run':
+      return l('المحرك لا يعرف هذا التشغيل. الحالة المعروضة هي آخر ما سُجّل هنا.', 'The engine does not know this run. What is shown is the last state recorded here.');
+    case 'bad_response':
+      return l('لم يرد المحرك ردًا يمكن الأخذ به عن هذا التشغيل. الحالة المعروضة هي آخر ما سُجّل هنا.', 'The engine gave no usable answer about this run. What is shown is the last state recorded here.');
+    case 'not_configured':
+      return l('الاتصال بالمحرك غير مُعد. الحالة المعروضة هي آخر ما سُجّل هنا.', 'The connection to the engine is not configured. What is shown is the last state recorded here.');
+    default:
+      return null;
+  }
 }
 
 // ── the result ───────────────────────────────────────────────────────────────
@@ -309,6 +329,15 @@ export function fixLink(path: string): string | null {
   return path === 'projects' ? '/projects' : null;
 }
 
+/** A long list of blockers is stored only in part (limits.ts): how many are not in it. */
+export function unlistedBlockers(listed: number, total: number | undefined, num: Num): L | null {
+  const more = (total ?? 0) - listed;
+  return more > 0
+    ? l(`ولا تُعرض هنا ${num(more)} من الموانع الأخرى. تظهر بعد معالجة المعروض وإعادة الفحص.`,
+      `${num(more)} more blockers are not listed here. They appear once these are dealt with and the run is checked again.`)
+    : null;
+}
+
 // ── errors from the API ──────────────────────────────────────────────────────
 
 const ERROR_SENTENCE: Record<string, L> = {
@@ -341,6 +370,7 @@ const ERROR_SENTENCE: Record<string, L> = {
   invalid_field: l('قيمة غير صالحة في أحد الحقول.', 'A field has a value that is not valid.'),
   forbidden: l('ليست لديك صلاحية هذا الإجراء.', 'You do not have permission for this action.'),
   unauthorized: l('انتهت جلسة الدخول. سجّل الدخول من جديد.', 'Your session has ended. Sign in again.'),
+  unauthenticated: l('انتهت جلسة الدخول. سجّل الدخول من جديد.', 'Your session has ended. Sign in again.'),
   firebase_admin_not_configured: l('الخادم غير مُعد للوصول إلى البيانات.', 'The server is not configured to reach the data.'),
   network: l('تعذّر الاتصال بالخادم. تحقق من الشبكة ثم أعد المحاولة.', 'Could not reach the server. Check the network and try again.'),
 };
@@ -385,6 +415,32 @@ export function inputsFromForm(f: RunForm): Record<string, unknown> {
     mandatory: kept(f.mandatory),
     leftOut: f.leftOut,
     mutuallyExclusive: f.groups.filter(g => g.length > 0),
+    maxSelected: f.maxSelected.trim() === '' ? null : typedNumber(f.maxSelected),
+    timeLimitS: typedNumber(f.timeLimitS),
+  };
+}
+
+export interface ProfileForm {
+  name: string;
+  currency: string;
+  mode: ObjectiveMode;
+  /** as typed, by dimension */
+  weights: Record<string, string>;
+  maxSelected: string;
+  timeLimitS: string;
+}
+
+/**
+ * What is saved for a weight profile. A weight left empty is not weighed. What is
+ * not a number is sent as typed, so the server refuses it: sent as NaN it would
+ * arrive as null, which for the maximum number of projects means "no limit".
+ */
+export function profileFromForm(f: ProfileForm): Record<string, unknown> {
+  const weights = Object.fromEntries(Object.entries(f.weights).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, typedNumber(v)]));
+  return {
+    name: f.name,
+    currency: f.currency,
+    objective: f.mode === 'overall_only' ? { mode: f.mode } : { mode: f.mode, weights },
     maxSelected: f.maxSelected.trim() === '' ? null : typedNumber(f.maxSelected),
     timeLimitS: typedNumber(f.timeLimitS),
   };

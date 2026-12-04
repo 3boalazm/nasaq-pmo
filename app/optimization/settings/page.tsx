@@ -10,7 +10,7 @@ import { Plus, SlidersHorizontal, Pencil } from 'lucide-react';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { errorCode, listProfiles, profiles as profileApi, settings as settingsApi, type Settings } from '@/lib/optimization/client';
 import { SCORE_DIMENSIONS, type OptimizationProfile, type ScoreDimension } from '@/lib/optimization/types';
-import { canAct, DIMENSION_LABEL } from '@/lib/optimization/view';
+import { canAct, DIMENSION_LABEL, profileFromForm } from '@/lib/optimization/view';
 import { AppShell } from '@/components/shell/Shell';
 import {
   PageHeader, Card, CardHead, Rise, Button, Chip, Alert, Modal, Field, FormGrid, Input, Select, Toggle,
@@ -129,14 +129,7 @@ function ProfileModal({ current, lang, onClose, onSaved }: { current: Optimizati
 
   const save = async () => {
     setSaving(true); setError(null);
-    // Weights left empty are not weighed. What is typed is sent as typed; the server refuses what it cannot use.
-    const given = Object.fromEntries(Object.entries(weights).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, Number(v)]));
-    const body = {
-      name, currency,
-      objective: mode === 'overall_only' ? { mode } : { mode, weights: given },
-      maxSelected: maxSelected.trim() === '' ? null : Number(maxSelected),
-      timeLimitS: Number(timeLimit),
-    };
+    const body = profileFromForm({ name, currency, mode, weights, maxSelected, timeLimitS: timeLimit });
     try {
       if (current) await profileApi.update(current.id, body); else await profileApi.create(body);
       onSaved();

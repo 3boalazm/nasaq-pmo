@@ -16,7 +16,8 @@ import {
   PageHeader, Card, CardHead, Button, Chip, EmptyState, ErrorState, PageSkeleton, StatusChip,
   OPTIMIZATION_RUN_STATUS, SOLVER_STATUS, cn, fmtNum, tx, useLoad, type Lang,
 } from '@/components/nq';
-import { PAGE_ROLES, Ref, ViewOnlyNote, moneyIn, runHref, runTitle } from '@/components/optimization/common';
+import { LimitNote, PAGE_ROLES, Ref, ViewOnlyNote, moneyIn, runHref, runTitle } from '@/components/optimization/common';
+import { LIST_LIMIT } from '@/lib/optimization/client';
 
 const PAGE_TITLE = { ar: 'السيناريوهات', en: 'Scenarios' };
 
@@ -51,14 +52,19 @@ function Comparison({ runId, runs, projects, lang, acts }: {
     return !p || p.isDeleted ? (isAr ? `${ref} (لم يعد موجودًا)` : `${ref} (no longer exists)`) : tx(p.name, lang) || ref;
   };
 
-  if (!current) return <ErrorState lang={lang} message={isAr ? 'التشغيل غير موجود.' : 'The run was not found.'} />;
+  if (!current) {
+    const message = runs.length < LIST_LIMIT ? (isAr ? 'التشغيل غير موجود.' : 'The run was not found.')
+      : (isAr ? `التشغيل ليس ضمن أحدث ${fmtNum(LIST_LIMIT, lang)} تشغيل، فلا تُعرض سيناريوهاته.` : `The run is not among the newest ${LIST_LIMIT}, so its scenarios cannot be shown.`);
+    return <ErrorState lang={lang} message={message} />;
+  }
 
   return (
     <>
       <PageHeader back={runHref(runId)} title={isAr ? 'السيناريوهات' : 'Scenarios'}
         subtitle={isAr ? 'التشغيلات المنبثقة من التشغيل الأول نفسه. لكل منها لقطته ونتيجته واعتماده.' : 'Runs that came from the same first run. Each has its own snapshot, result and approval.'}
-        actions={<Button href={`/optimization/new?scenario=${encodeURIComponent(runId)}`} disabled={!acts} icon={<Plus className="size-4" />}>{isAr ? 'سيناريو جديد' : 'New scenario'}</Button>} />
+        actions={<Button href={acts ? `/optimization/new?scenario=${encodeURIComponent(runId)}` : undefined} disabled={!acts} icon={<Plus className="size-4" />}>{isAr ? 'سيناريو جديد' : 'New scenario'}</Button>} />
       {!acts && <ViewOnlyNote lang={lang} />}
+      <LimitNote count={runs.length} lang={lang} />
 
       {columns.length === 0 ? (
         <Card><EmptyState lang={lang} title={isAr ? 'لا توجد نتائج محققة للمقارنة' : 'No verified results to compare'}

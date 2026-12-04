@@ -13,7 +13,17 @@ import { ApiAlert, moneyIn } from './common';
 
 export type Dialog = 'approve' | 'reject' | 'apply' | 'cancel' | 'discard' | null;
 
-export function ConfirmModal({ dialog, lang, busy, onClose, onConfirm }: { dialog: Dialog; lang: Lang; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+/** How the run's snapshot compares with today's portfolio, as far as it is known. */
+export type Freshness =
+  | { state: 'checking' }
+  | { state: 'failed' }
+  | { state: 'checked'; stale: boolean; changes: { projectId: string; change: string }[] };
+
+const isStale = (fresh: Freshness | null) => fresh?.state === 'checked' && fresh.stale;
+
+export function ConfirmModal({ dialog, lang, busy, error, onClose, onConfirm }: {
+  dialog: Dialog; lang: Lang; busy: boolean; error: string | null; onClose: () => void; onConfirm: () => void;
+}) {
   const isAr = lang === 'ar';
   const open = dialog === 'cancel' || dialog === 'discard';
   const cancel = dialog === 'cancel';
@@ -29,12 +39,13 @@ export function ConfirmModal({ dialog, lang, busy, onClose, onConfirm }: { dialo
           ? (isAr ? 'يُوقف المحرك التشغيل ولا تُعرض له نتيجة. لا يتغيّر شيء في المشاريع.' : 'The engine stops the run and no result is shown for it. Nothing changes on any project.')
           : (isAr ? 'تُحذف المسودة، ويبقى أثر الحذف في سجل التدقيق.' : 'The draft is deleted. A record of it stays in the audit trail.')}
       </p>
+      <ApiAlert code={error} lang={lang} className="mt-3" />
     </Modal>
   );
 }
 
-export function DecisionModal({ dialog, run, result, stale, lang, busy, error, onClose, onDecide }: {
-  dialog: Dialog; run: OptimizationRun; result: Solved | null; stale: boolean; lang: Lang; busy: boolean; error: string | null;
+export function DecisionModal({ dialog, run, result, fresh, lang, busy, error, onClose, onDecide }: {
+  dialog: Dialog; run: OptimizationRun; result: Solved | null; fresh: Freshness | null; lang: Lang; busy: boolean; error: string | null;
   onClose: () => void; onDecide: (body: Record<string, unknown>) => void;
 }) {
   const isAr = lang === 'ar';
@@ -67,8 +78,11 @@ export function DecisionModal({ dialog, run, result, stale, lang, busy, error, o
           <Chip>{isAr ? 'المختارة' : 'Selected'}: <span className="num">{fmtNum(result.selected.length, lang)}</span> {isAr ? 'من' : 'of'} <span className="num">{fmtNum(run.snapshot.candidates.length, lang)}</span></Chip>
           <Chip>{isAr ? 'التكلفة' : 'Cost'}: <span className="num">{money(result.budget.selected)}</span></Chip>
         </div>
-        {approve && stale && (
+        {approve && isStale(fresh) && (
           <Alert tone="warn">{isAr ? 'تغيّرت بيانات المحفظة منذ اللقطة. يمكنك الاعتماد، لكن التطبيق سيُرفض إن بقيت مختلفة.' : 'The portfolio changed since the snapshot. You can approve, but applying will be refused if it is still different.'}</Alert>
+        )}
+        {approve && fresh?.state === 'failed' && (
+          <Alert tone="warn">{isAr ? 'تعذّرت مقارنة المحفظة ببيانات اليوم. يمكنك الاعتماد، والتطبيق يعيد الفحص.' : 'The portfolio could not be compared with today\'s data. You can approve; applying checks again.'}</Alert>
         )}
         {needsAck && (
           <label className="flex items-start gap-2.5 rounded-2xl border border-warn/30 bg-warn/8 p-3 cursor-pointer">
@@ -85,8 +99,8 @@ export function DecisionModal({ dialog, run, result, stale, lang, busy, error, o
   );
 }
 
-export function ApplyModal({ dialog, run, result, stale, lang, busy, error, onClose, onApply }: {
-  dialog: Dialog; run: OptimizationRun; result: Solved | null; stale: boolean; lang: Lang; busy: boolean; error: string | null;
+export function ApplyModal({ dialog, run, result, fresh, lang, busy, error, onClose, onApply }: {
+  dialog: Dialog; run: OptimizationRun; result: Solved | null; fresh: Freshness | null; lang: Lang; busy: boolean; error: string | null;
   onClose: () => void; onApply: () => void;
 }) {
   const isAr = lang === 'ar';
@@ -98,7 +112,7 @@ export function ApplyModal({ dialog, run, result, stale, lang, busy, error, onCl
     <Modal open={dialog === 'apply'} onOpenChange={v => { if (!v) onClose(); }} size="md"
       title={isAr ? 'تطبيق القرار على المشاريع' : 'Apply the decision to the projects'}
       footer={<>
-        <Button loading={busy} onClick={onApply}>{isAr ? 'تطبيق' : 'Apply'}</Button>
+        <Button loading={busy} disabled={fresh?.state === 'checking'} onClick={onApply}>{isAr ? 'تطبيق' : 'Apply'}</Button>
         <Button variant="ghost" onClick={onClose}>{isAr ? 'رجوع' : 'Back'}</Button>
       </>}>
       <div className="space-y-3 text-[13.5px] leading-relaxed">
@@ -110,7 +124,9 @@ export function ApplyModal({ dialog, run, result, stale, lang, busy, error, onCl
           <li>{isAr ? 'يُعاد بناء لقطة البيانات الآن. إن اختلفت عن لقطة التشغيل لا يُكتب شيء وتنتهي صلاحية التشغيل.' : 'The snapshot is rebuilt now. If it differs from the run\'s, nothing is written and the run expires.'}</li>
           <li>{isAr ? 'لا تراجع آلي ولا تطبيق جزئي.' : 'There is no automatic undo and no partial apply.'}</li>
         </ul>
-        {stale && <Alert tone="warn">{isAr ? 'البيانات الحالية تختلف عن اللقطة، لذا يُرجَّح رفض التطبيق.' : 'Today\'s data differs from the snapshot, so the apply is likely to be refused.'}</Alert>}
+        {fresh?.state === 'checking' && <p className="text-ink-3">{isAr ? 'جارٍ مقارنة المحفظة ببيانات اليوم…' : 'Comparing the portfolio with today\'s data…'}</p>}
+        {isStale(fresh) && <Alert tone="warn">{isAr ? 'البيانات الحالية تختلف عن اللقطة. التطبيق سيُرفض وتنتهي صلاحية التشغيل.' : 'Today\'s data differs from the snapshot. Applying will be refused and the run will expire.'}</Alert>}
+        {fresh?.state === 'failed' && <Alert tone="warn">{isAr ? 'تعذّرت المقارنة ببيانات اليوم. إن كانت البيانات تغيّرت فلن يُكتب شيء وتنتهي صلاحية التشغيل.' : 'The comparison with today\'s data failed. If the data has changed, nothing will be written and the run will expire.'}</Alert>}
         <ApiAlert code={error} lang={lang} />
       </div>
     </Modal>

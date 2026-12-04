@@ -3,6 +3,7 @@ import input from '../fixtures/optimization/portfolio-01.input.json';
 import infeasible from '../fixtures/optimization/portfolio-02.infeasible.json';
 import solved from '../fixtures/optimization/portfolio-01.result.json';
 import golden from '../fixtures/optimization/portfolio-01.snapshot.json';
+import { createProfile } from '@/lib/optimization/profiles';
 import { assessReadiness } from '@/lib/optimization/readiness';
 import type { SnapshotProject } from '@/lib/optimization/snapshot';
 import {
@@ -10,7 +11,7 @@ import {
   type OptimizationRun, type PortfolioSnapshot, type RunStatus,
 } from '@/lib/optimization/types';
 import {
-  actionsFor, blockerSentence, candidateValue, canAct, CHECK_LABEL, costOf, compareRuns, diagnosticSentence, emptyForm, errorSentence, familyOf,
+  actionsFor, amountText, blockerSentence, candidateValue, canAct, engineNotice, profileFromForm, unlistedBlockers, CHECK_LABEL, costOf, compareRuns, diagnosticSentence, emptyForm, errorSentence, familyOf,
   failureSentence, filterRuns, fixLink, formFromInputs, incompleteFor, INPUT_ERROR_SENTENCE, inputsFromForm, noResponse,
   NO_FILTER, readResult, reasonSentence, SILENCE_MARGIN_S, SOLVER_BANNER, STATE_MESSAGE, type L,
 } from '@/lib/optimization/view';
@@ -237,5 +238,56 @@ describe('per project', () => {
     expect(costOf(snapshot, 'p_run')).toBe(620000000);
     expect(costOf(snapshot, 'nobody')).toBeNull();
     expect(candidateValue(snapshot, 'p_run')).toBeNull();           // a commitment adds nothing to the objective
+  });
+});
+
+describe('a weight profile', () => {
+  const typed = { name: 'p', currency: 'SAR', mode: 'overall_only' as const, weights: {}, maxSelected: '', timeLimitS: '20' };
+  /** as it reaches the server */
+  const sent = (over: Partial<Parameters<typeof profileFromForm>[0]>) =>
+    JSON.parse(JSON.stringify(profileFromForm({ ...typed, ...over }))) as Record<string, unknown>;
+
+  it('means "no limit" only when the maximum is left empty', () => {
+    expect(sent({}).maxSelected).toBeNull();
+    expect(sent({ maxSelected: ' 3 ' }).maxSelected).toBe(3);
+    for (const maxSelected of ['\u0663', 'three', '3,0']) expect(sent({ maxSelected }).maxSelected).toBe(maxSelected);
+  });
+
+  it('is refused by the server when a number cannot be read', async () => {
+    // refused while the body is read: nothing is reached that would need the database
+    const refusal = async (body: unknown) => createProfile({} as never, {} as never, body);
+    expect(await refusal(sent({ maxSelected: '\u0663' }))).toMatchObject({ status: 400, body: { field: 'maxSelected' } });
+    expect(await refusal(sent({ timeLimitS: '' }))).toMatchObject({ status: 400, body: { field: 'timeLimitS' } });
+    expect(await refusal(sent({ mode: 'weighted_dimensions' as never, weights: { business_value: 'x' } })))
+      .toMatchObject({ status: 400, body: { field: 'objective' } });
+  });
+
+  it('weighs only the dimensions that were given a weight', () => {
+    expect(sent({ mode: 'weighted_dimensions' as never, weights: { business_value: '40', risk_reduction: ' ' } }).objective)
+      .toEqual({ mode: 'weighted_dimensions', weights: { business_value: 40 } });
+  });
+});
+
+describe('what a person is told', () => {
+  it('writes amounts out, so that different amounts do not read the same', () => {
+    expect(amountText(1_024_000_000, 'en')).toBe('10,240,000');
+    expect(amountText(1_020_000_000, 'en')).toBe('10,200,000');
+    expect(amountText(105, 'en')).toBe('1.05');
+    expect(amountText(1_024_000_000, 'ar')).toMatch(/^10\D240\D000$/);
+  });
+
+  it('says so whenever the engine did not answer for a run', () => {
+    for (const state of ['unreachable', 'unknown_run', 'bad_response', 'not_configured']) said(engineNotice(state)!);
+    for (const state of ['ok', 'not_needed', undefined]) expect(engineNotice(state)).toBeNull();
+  });
+
+  it('counts the blockers a long list leaves out', () => {
+    expect(unlistedBlockers(500, 900, num)!.en).toContain('400');
+    for (const total of [undefined, 0, 3]) expect(unlistedBlockers(3, total, num)).toBeNull();
+  });
+
+  it('words an ended session the same however the API names it', () => {
+    expect(errorSentence('unauthenticated')).toEqual(errorSentence('unauthorized'));
+    expect(errorSentence('unauthenticated')).not.toEqual(errorSentence('anything_else'));
   });
 });

@@ -10,9 +10,10 @@ import { useRouter } from 'next/navigation';
 import { Eye } from 'lucide-react';
 import type { Project, UserRole } from '@/lib/types';
 import type { OptimizationRun, PortfolioSnapshot } from '@/lib/optimization/types';
-import { errorSentence, majorOf, readResult, SECTION_ROLES, VIEW_ONLY_REASON } from '@/lib/optimization/view';
+import { LIST_LIMIT } from '@/lib/optimization/client';
+import { amountText, errorSentence, readResult, SECTION_ROLES, VIEW_ONLY_REASON } from '@/lib/optimization/view';
 import {
-  Alert, DataTable, StatusChip, OPTIMIZATION_RUN_STATUS, SOLVER_STATUS, fmtDate, fmtMoney, fmtNum, relDays, tx,
+  Alert, DataTable, StatusChip, OPTIMIZATION_RUN_STATUS, SOLVER_STATUS, fmtDate, fmtNum, relDays, tx,
   type Column, type Lang,
 } from '@/components/nq';
 
@@ -24,7 +25,7 @@ export const currencyLabel = (currency: string | undefined, lang: Lang) => CURRE
 /** Formats an amount in minor units as money of the run's currency. */
 export function moneyIn(currency: string | undefined, lang: Lang) {
   return (minor: number | null | undefined) =>
-    minor === null || minor === undefined ? '—' : `${fmtMoney(majorOf(minor), lang)} ${currencyLabel(currency, lang)}`.trim();
+    minor === null || minor === undefined ? '—' : `${amountText(minor, lang)} ${currencyLabel(currency, lang)}`.trim();
 }
 
 export function Ref({ children }: { children: React.ReactNode }) {
@@ -55,6 +56,17 @@ export function ViewOnlyNote({ lang }: { lang: Lang }) {
 
 export function EngineNote({ lang }: { lang: Lang }) {
   return <Alert tone="warn" className="mb-4">{errorSentence('nasaq_not_configured')[lang]}</Alert>;
+}
+
+/** The list pages read only the newest runs: said wherever an older one could be missed. */
+export function LimitNote({ count, lang }: { count: number; lang: Lang }) {
+  if (count < LIST_LIMIT) return null;
+  return (
+    <Alert tone="info" className="mb-4">
+      {lang === 'ar' ? `تُقرأ أحدث ${fmtNum(LIST_LIMIT, lang)} تشغيل فقط، وقد لا يظهر هنا تشغيل أقدم منها.`
+        : `Only the newest ${LIST_LIMIT} runs are read here, so an older one may be missing.`}
+    </Alert>
+  );
 }
 
 export const runTitle = (run: OptimizationRun, lang: Lang) =>

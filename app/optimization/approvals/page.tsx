@@ -8,7 +8,7 @@ import { listRuns } from '@/lib/optimization/client';
 import { canAct, waitingForDecision, waitingToApply } from '@/lib/optimization/view';
 import { AppShell } from '@/components/shell/Shell';
 import { PageHeader, Card, CardHead, Rise, EmptyState, ErrorState, PageSkeleton, useLoad, type Lang } from '@/components/nq';
-import { PAGE_ROLES, RunsTable, ViewOnlyNote } from '@/components/optimization/common';
+import { LimitNote, PAGE_ROLES, RunsTable, ViewOnlyNote } from '@/components/optimization/common';
 
 const PAGE_TITLE = { ar: 'مركز الاعتماد', en: 'Approval center' };
 
@@ -36,6 +36,7 @@ export default function ApprovalsPage() {
       {state.status === 'error' && <ErrorState lang={lang} message={state.message} onRetry={reload} />}
       {state.status === 'ready' && (
         <>
+          <LimitNote count={state.data.length} lang={lang} />
           {list(waitingForDecision(state.data), isAr ? 'بانتظار القرار' : 'Awaiting a decision',
             isAr ? 'نتائج وصلت ولم يُقرَّر فيها.' : 'Results that have arrived and not been decided.', isAr ? 'لا شيء ينتظر قرارًا' : 'Nothing awaits a decision')}
           {list(waitingToApply(state.data), isAr ? 'معتمدة لم تُطبّق' : 'Approved, not applied',
