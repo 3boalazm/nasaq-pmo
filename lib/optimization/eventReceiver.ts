@@ -1,0 +1,146 @@
+/**
+ * Receives one engine event about an optimization run — server only.
+ *
+ * Called after the signature has been verified (api/nasaq/events). In order:
+ *   1. the envelope is read strictly                         → 400 if it is not one
+ *   2. the run is loaded                                     → 404 if there is none
+ *   3. the organization and the snapshot must be the run's   → 409, audited, nothing changed
+ *   4. an event this version does not know                   → 200 { ignored: true }
+ *   5. for a result: it is fetched from the engine and judged (result.ts);
+ *      the engine not answering                              → 503, so the event is sent again
+ *   6. in one transaction: the event is recorded as seen; if it was seen
+ *      before, or is not newer than the last one applied, nothing else
+ *      happens; otherwise the run takes the step the lifecycle allows, with
+ *      one audit entry per step.
+ *
+ * 2xx tells the engine not to send the event again. So does 4xx: retrying
+ * cannot help. Only 503 asks for a retry.
+ *
+ * Nothing here writes outside optimizationRuns/{runId} and its events and
+ * audit subcollections. In particular it never creates a document in the
+ * organization's `decisions`, which client roles can read.
+ */
+import { FieldValue, Timestamp, type Firestore } from 'firebase-admin/firestore';
+import { IN_FLIGHT } from './lifecycle';
+import { isKnownRunEvent, parseRunEvent, planRunEvent, type RunEvent, type RunEventName } from './events';
+import { judgeResult, type ResultVerdict } from './result';
+import { OPTIMIZATION_RUNS, RUN_AUDIT, RUN_EVENTS, type OptimizationRun, type RunStatus } from './types';
+
+export interface ReceiverDeps {
+  /** GET the run from the engine. Resolves with the HTTP status and the parsed body; rejects when it cannot be reached. */
+  fetchRun(runId: string, orgId: string): Promise<{ status: number; body: unknown }>;
+  /** How long an approval stays open, in days; null for no time limit. */
+  approvalWindowDays: number | null;
+  now?: () => Date;
+}
+
+export interface ReceiverResponse { status: number; body: Record<string, unknown> }
+
+const reply = (status: number, body: Record<string, unknown>): ReceiverResponse => ({ status, body });
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The approval window from configuration: a positive whole number of days, or none. */
+export function approvalWindowDays(env: Record<string, string | undefined> = process.env): number | null {
+  const raw = (env.OPTIMIZATION_APPROVAL_WINDOW_DAYS || '').trim();
+  if (!/^[0-9]{1,4}$/.test(raw)) return null;
+  const days = Number(raw);
+  return days >= 1 ? days : null;
+}
+
+type Fetched = { verdict: ResultVerdict; result: Record<string, unknown> | null } | 'unavailable';
+
+async function fetchAndJudge(run: OptimizationRun, event: RunEvent, deps: ReceiverDeps): Promise<Fetched> {
+  let got: { status: number; body: unknown };
+  try {
+    got = await deps.fetchRun(run.id, run.orgId);
+  } catch {
+    return 'unavailable';
+  }
+  if (got.status >= 500 || got.status === 408 || got.status === 429) return 'unavailable';
+  const rejected = (why: string): Fetched => ({ verdict: { accepted: false, why }, result: null });
+  if (got.status !== 200 || !isPlainObject(got.body)) return rejected(`engine_answered_${got.status}`);
+  const body = got.body;
+  if (body.run_id !== run.id || body.org_id !== run.orgId) return rejected('engine_run_identity');
+  if (!isPlainObject(body.result)) return rejected('engine_has_no_result');
+  // The event and the engine's own record of the run must both agree with the result.
+  if (body.result_hash !== event.data.result_hash) return rejected('result_hash_announced');
+  const verdict = judgeResult(
+    { id: run.id, orgId: run.orgId, snapshotHash: run.snapshotHash, snapshot: run.snapshot },
+    body.result, { resultHash: event.data.result_hash, solverStatus: event.data.solver_status });
+  return { verdict, result: body.result as Record<string, unknown> };
+}
+
+export async function receiveRunEvent(db: Firestore, raw: unknown, deps: ReceiverDeps): Promise<ReceiverResponse> {
+  const parsed = parseRunEvent(raw);
+  if (!parsed.ok) return reply(400, { error: 'bad_event', field: parsed.error });
+  const event = parsed.event;
+  const now = deps.now ?? (() => new Date());
+
+  const runRef = db.collection(OPTIMIZATION_RUNS).doc(event.runId);
+  const markerRef = runRef.collection(RUN_EVENTS).doc(event.eventId);
+  const first = await runRef.get();
+  if (!first.exists) return reply(404, { error: 'unknown_run' });
+  const seen = first.data() as OptimizationRun;
+
+  const mismatch = seen.orgId !== event.orgId ? 'org_mismatch' : seen.snapshotHash !== event.snapshotHash ? 'snapshot_mismatch' : null;
+  if (mismatch) {
+    await runRef.collection(RUN_AUDIT).doc().set({
+      at: FieldValue.serverTimestamp(), actor: 'aidos', action: `event.${mismatch}`,
+      from: seen.status, to: seen.status, snapshotHash: seen.snapshotHash ?? null, resultHash: seen.resultHash ?? null,
+      detail: { eventId: event.eventId, event: event.event.slice(0, 80), seq: event.seq },
+    });
+    return reply(409, { error: mismatch });
+  }
+
+  if (!isKnownRunEvent(event.event)) return reply(200, { ok: true, ignored: true });
+  const known = event as RunEvent & { event: RunEventName };
+
+  // The result is fetched before the transaction, and only when it could matter.
+  let fetched: Fetched | null = null;
+  if (known.event === 'optimization.result_ready' && IN_FLIGHT.includes(seen.status)
+      && known.seq > (seen.lastEventSeq || 0) && !(await markerRef.get()).exists) {
+    fetched = await fetchAndJudge({ ...seen, id: event.runId }, known, deps);
+    if (fetched === 'unavailable') return reply(503, { error: 'engine_unavailable' });
+  }
+
+  return db.runTransaction(async (tx) => {
+    const [runDoc, marker] = await Promise.all([tx.get(runRef), tx.get(markerRef)]);
+    if (!runDoc.exists) return reply(404, { error: 'unknown_run' });
+    if (marker.exists) return reply(200, { ok: true, duplicate: true });
+    const run = runDoc.data() as OptimizationRun;
+    if (run.orgId !== event.orgId || run.snapshotHash !== event.snapshotHash) return reply(409, { error: 'run_changed' });
+
+    const state = { status: run.status as RunStatus, lastEventSeq: run.lastEventSeq || 0 };
+    const plan = planRunEvent(state, known, fetched ? fetched.verdict : undefined);
+    // The run was not in flight a moment ago and is now: let the engine send the event again.
+    if (plan.kind === 'needs_result') return reply(503, { error: 'retry' });
+
+    const at = FieldValue.serverTimestamp();
+    tx.create(markerRef, { event: known.event, seq: known.seq, receivedAt: at, applied: plan.kind });
+    if (plan.kind === 'stale') return reply(200, { ok: true, stale: true });
+
+    const patch: Record<string, unknown> = { ...plan.patch, lastEventSeq: known.seq, updatedAt: at };
+    if (!run.aidosRunId && known.aidosRunId) patch.aidosRunId = known.aidosRunId;
+    let status = state.status;
+
+    if (plan.kind === 'moved') {
+      status = plan.steps[plan.steps.length - 1].to;
+      patch.status = status;
+      if (fetched && fetched.verdict.accepted && fetched.verdict.outcome !== 'failed') patch.result = fetched.result;
+      if (status === 'awaiting_approval') {
+        patch.expiresAt = deps.approvalWindowDays === null ? null
+          : Timestamp.fromMillis(now().getTime() + deps.approvalWindowDays * 86_400_000);
+      }
+      plan.steps.forEach((step) => {
+        tx.create(runRef.collection(RUN_AUDIT).doc(), {
+          at, actor: 'aidos', action: known.event, from: step.from, to: step.to,
+          snapshotHash: run.snapshotHash ?? null,
+          resultHash: (patch.resultHash as string | undefined) ?? run.resultHash ?? null,
+          detail: { eventId: known.eventId, seq: known.seq, ...(typeof patch.reason === 'string' ? { reason: patch.reason } : {}) },
+        });
+      });
+    }
+    tx.update(runRef, patch);
+    return reply(200, { ok: true, status, applied: plan.kind === 'moved' });
+  });
+}
