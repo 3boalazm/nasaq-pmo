@@ -21,20 +21,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase/admin';
-import { NASAQ_URL, nasaqFetch } from '@/lib/nasaq/server';
+import { NASAQ_URL } from '@/lib/nasaq/server';
 import { docIdFor, verifyAnySignature, webhookSecrets, type NasaqEvent } from '@/lib/nasaq/webhook';
+import { nasaqEngine } from '@/lib/optimization/engine';
 import { approvalWindowDays, receiveRunEvent } from '@/lib/optimization/eventReceiver';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const str = (v: unknown, max = 2000) => (typeof v === 'string' ? v : '').slice(0, max);
-
-/** The engine's own record of a run, result included. The result never travels in an event. */
-async function fetchRun(runId: string, orgId: string) {
-  const r = await nasaqFetch(`/api/pmo/optimization-runs/${encodeURIComponent(runId)}?org_id=${encodeURIComponent(orgId)}`);
-  return { status: r.status, body: await r.json().catch(() => null) };
-}
 
 export async function POST(req: NextRequest) {
   const secret = process.env.NASAQ_API_KEY || '';
@@ -52,7 +47,8 @@ export async function POST(req: NextRequest) {
 
   const target = (ev as { target_type?: unknown } | null)?.target_type;
   if (target === 'optimization_run') {
-    const r = await receiveRunEvent(db, ev, { fetchRun, approvalWindowDays: approvalWindowDays() });
+    // The engine's own record of a run, result included: the result never travels in an event.
+    const r = await receiveRunEvent(db, ev, { fetchRun: nasaqEngine.fetchRun, approvalWindowDays: approvalWindowDays() });
     return NextResponse.json(r.body, { status: r.status });
   }
   if (target !== undefined && target !== 'project') return NextResponse.json({ error: 'unknown_target' }, { status: 400 });

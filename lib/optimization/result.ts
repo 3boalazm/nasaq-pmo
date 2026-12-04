@@ -13,6 +13,7 @@
  * Pure: no Firestore, no network.
  */
 import { sha256Of } from './canonical';
+import { MAX_STORED_RESULT_BYTES } from './limits';
 import type { PortfolioSnapshot, RunFailureReason, SolverStatus } from './types';
 
 const SOLVER_STATUSES: readonly SolverStatus[] = ['OPTIMAL', 'FEASIBLE', 'INFEASIBLE', 'UNKNOWN', 'MODEL_INVALID'];
@@ -104,6 +105,7 @@ export function judgeResult(run: RunIdentity, result: unknown,
 
   let computed: string;
   try { computed = resultHashOf(result); } catch { return reject('not_canonical'); }
+  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_STORED_RESULT_BYTES) return reject('result_too_large');
   if (result.result_hash !== computed) return reject('result_hash');
   if (announced.resultHash !== undefined && announced.resultHash !== computed) return reject('result_hash_announced');
 

@@ -39,7 +39,7 @@ export function authorize(profile: unknown, action: OptimizationAction): Authori
 
 /** The signed-in caller, if they may take this action; otherwise the response to send. */
 export async function optimizationCaller(req: NextRequest, action: OptimizationAction):
-    Promise<{ uid: string; orgId: string; role: string } | NextResponse> {
+    Promise<{ uid: string; orgId: string; role: string; name: string } | NextResponse> {
   const who = await caller(req);
   if (who instanceof NextResponse) return who;
   const db = adminDb();
@@ -47,5 +47,7 @@ export async function optimizationCaller(req: NextRequest, action: OptimizationA
   const profile = (await db.collection('users').doc(who.uid).get()).data();
   const allowed = authorize(profile, action);
   if (!allowed.ok) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  return { uid: who.uid, orgId: allowed.orgId, role: allowed.role };
+  // The name kept beside a decision, so the record reads without a second lookup. The engine takes 200 characters.
+  const name = String(profile?.displayName || profile?.displayNameEn || '').slice(0, 200);
+  return { uid: who.uid, orgId: allowed.orgId, role: allowed.role, name };
 }

@@ -139,14 +139,25 @@ export type Stamp = unknown;
 export interface RunDecision {
   outcome: 'approved' | 'rejected';
   by: string;
+  byName: string;
   at: Stamp;
   rationale: string;
   /** Required to approve a FEASIBLE result. */
   acknowledgedNotOptimal: boolean;
 }
 
+/**
+ * A decision a person made that the engine has not accepted yet. The run stays
+ * 'awaiting_approval' while this is set: nothing claims an approval the engine
+ * does not hold. It is confirmed, or dropped, by what the engine says next.
+ */
+export interface PendingDecision extends RunDecision {
+  resultHash: string;
+}
+
 export interface RunApplied {
   by: string;
+  byName: string;
   at: Stamp;
   hashAtApply: string;
   changes: { projectId: string; outcome: 'selected' | 'not_selected' }[];
@@ -168,17 +179,30 @@ export interface OptimizationRun {
   /** The engine stage last reported while the run was in flight. Display only. */
   engineStage?: string;
   snapshotHash: string | null;
-  /** Stored whole. Does not change after 'queued'. */
+  /** Stored whole. Does not change once it has been sent. Kept as text in the document (stored.ts). */
   snapshot: PortfolioSnapshot | null;
   resultHash: string | null;
   result: Record<string, unknown> | null;
+  /** What the director set, as it arrived (readiness.ts). A draft is this and little else. */
+  inputs: Record<string, unknown> | null;
   profileId?: string;
   parentRunId?: string;
   scenarioLabel?: string;
   blockers: Blocker[];
+  /** How many there were; `blockers` keeps the first MAX_STORED_BLOCKERS of them. */
+  blockersTotal?: number;
+  /** What stopped the run in what the director set, beside the blockers in the data. */
+  inputErrors: InputError[];
+  /** Whether the organization had asked for an explanation when the run was sent. */
+  explain: boolean;
   requestedBy: string;
+  requestedByName: string;
   requestedAt: Stamp;
+  pendingDecision?: PendingDecision | null;
   decision?: RunDecision;
+  cancelled?: { by: string; byName: string; at: Stamp } | null;
+  /** With status 'expired': why. */
+  expiredReason?: 'approval_window' | 'portfolio_changed';
   applied?: RunApplied;
   aidosRunId?: string;
   /** Highest event sequence applied. */
@@ -188,6 +212,9 @@ export interface OptimizationRun {
   createdAt: Stamp;
   updatedAt: Stamp;
 }
+
+/** optimizationSettings/{orgId} — read and written only through the API. */
+export const OPTIMIZATION_SETTINGS = 'optimizationSettings';
 
 /** optimizationProfiles/{profileId} — reusable settings. A run copies them; editing never changes a past run. */
 export interface OptimizationProfile {
@@ -208,7 +235,7 @@ export interface OptimizationProfile {
 /** optimizationRuns/{runId}/audit/{autoId} — one entry per transition, append-only. */
 export interface RunAuditEntry {
   at: Stamp;
-  /** A user id, or 'aidos'. */
+  /** A user id, 'aidos' for the engine, or 'nasaq' for this app on its own (an approval window closing). */
   actor: string;
   action: string;
   from: RunStatus | null;

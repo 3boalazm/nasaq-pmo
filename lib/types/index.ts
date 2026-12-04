@@ -617,6 +617,13 @@ export interface Project extends AuditFields {
   /** ISO 4217. Absent on projects created before it existed; a run then needs the organization to confirm one currency. */
   budgetCurrency?: string;
   actualCost?: number;
+  /** Written only by applying an approved optimization run (lib/optimization/runs.ts). Does not change status. */
+  portfolioDecision?: {
+    runId: string;
+    outcome: 'selected' | 'not_selected';
+    decidedAt: Date;
+    decidedBy: string;
+  };
 
   // ── Portfolio classification ──
   bcgCategory?:    BCGCategory;

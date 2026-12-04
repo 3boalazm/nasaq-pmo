@@ -75,7 +75,8 @@ const NOTHING = { kind: 'noted', patch: {} };
 describe('what an event does to a run', () => {
   it('started moves a queued run to running, and nothing else', () => {
     expect(planRunEvent(at('queued'), event('optimization.started'))).toEqual({ kind: 'moved', steps: [{ from: 'queued', to: 'running' }], patch: {} });
-    RUN_STATUSES.filter(s => s !== 'queued').forEach(s => expect(planRunEvent(at(s), event('optimization.started'))).toEqual(NOTHING));
+    RUN_STATUSES.filter(s => s !== 'queued' && s !== 'validating')
+      .forEach(s => expect(planRunEvent(at(s), event('optimization.started'))).toEqual(NOTHING));
   });
 
   it('progress changes no state; it records the stage while the run is in flight', () => {
@@ -128,7 +129,7 @@ describe('what an event does to a run', () => {
   });
 
   it('ignores a result for a run that is no longer in flight', () => {
-    RUN_STATUSES.filter(s => s !== 'queued' && s !== 'running').forEach((s) => {
+    RUN_STATUSES.filter(s => s !== 'queued' && s !== 'running' && s !== 'validating').forEach((s) => {
       expect(planRunEvent(at(s), event('optimization.result_ready'), SOLVED)).toEqual(NOTHING);
       expect(planRunEvent(at(s), event('optimization.result_ready'))).toEqual(NOTHING);
     });
@@ -141,7 +142,14 @@ describe('what an event does to a run', () => {
     });
     expect(planRunEvent(at('queued'), event('optimization.failed', { reason: 'made_up' })))
       .toMatchObject({ kind: 'moved', patch: { reason: 'internal', failure: { reason: 'made_up' } } });
-    expect(planRunEvent(at('awaiting_approval'), event('optimization.failed', { reason: 'internal' }))).toEqual(NOTHING);
+  });
+
+  it('a failure also fails a run waiting for a decision or approved: it is never applied', () => {
+    (['awaiting_approval', 'approved'] as RunStatus[]).forEach((s) => {
+      expect(planRunEvent(at(s), event('optimization.failed', { reason: 'verification_failed' })))
+        .toMatchObject({ kind: 'moved', steps: [{ from: s, to: 'failed' }], patch: { pendingDecision: null } });
+    });
+    expect(planRunEvent(at('applied'), event('optimization.failed', { reason: 'internal' }))).toEqual(NOTHING);
   });
 
   it('a rejected snapshot fails the run and keeps what the engine said, bounded', () => {
@@ -157,15 +165,30 @@ describe('what an event does to a run', () => {
 
   it('cancelled confirms a cancel for a run in flight', () => {
     expect(planRunEvent(at('running'), event('optimization.cancelled'))).toEqual({ kind: 'moved', steps: [{ from: 'running', to: 'cancelled' }], patch: {} });
+    // a cancel that crossed the result on its way
+    expect(planRunEvent(at('awaiting_approval'), event('optimization.cancelled'))).toMatchObject({ kind: 'moved', steps: [{ from: 'awaiting_approval', to: 'cancelled' }] });
     expect(planRunEvent(at('cancelled'), event('optimization.cancelled'))).toEqual(NOTHING);
     expect(planRunEvent(at('approved'), event('optimization.cancelled'))).toEqual(NOTHING);
   });
 
   it('approval_needed and completed change nothing in any state', () => {
-    RUN_STATUSES.forEach((s) => {
+    RUN_STATUSES.filter(s => s !== 'validating').forEach((s) => {
       expect(planRunEvent(at(s), event('optimization.approval_needed', { result_hash: HASH }))).toEqual(NOTHING);
       expect(planRunEvent(at(s), event('optimization.completed', { outcome: 'approved', result_hash: HASH }))).toEqual(NOTHING);
     });
+  });
+
+  it('takes any event about a run still validating as the engine saying it holds it', () => {
+    const accepted = { from: 'validating', to: 'queued' };
+    expect(planRunEvent(at('validating'), event('optimization.started')))
+      .toEqual({ kind: 'moved', steps: [accepted, { from: 'queued', to: 'running' }], patch: {} });
+    expect(planRunEvent(at('validating'), event('optimization.approval_needed', { result_hash: HASH })))
+      .toEqual({ kind: 'moved', steps: [accepted], patch: {} });
+    expect(planRunEvent(at('validating'), event('optimization.result_ready'))).toEqual({ kind: 'needs_result' });
+    expect(planRunEvent(at('validating'), event('optimization.result_ready'), SOLVED)).toMatchObject({
+      kind: 'moved', steps: [accepted, { from: 'queued', to: 'solved' }, { from: 'solved', to: 'awaiting_approval' }],
+    });
+    expect(planRunEvent(at('validating', 5), event('optimization.started', {}, 5))).toEqual({ kind: 'stale' });
   });
 
   it('ignores every event that is not newer than the last one applied', () => {

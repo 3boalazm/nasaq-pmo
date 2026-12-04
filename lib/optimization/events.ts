@@ -106,9 +106,21 @@ function move(from: RunStatus, path: RunStatus[], patch: Record<string, unknown>
 /**
  * What a known event does to a run in this state. `verdict` is the judged
  * result; it is needed only for result_ready on a run that is still in flight.
+ *
+ * A run is stored before it is sent, and the engine sends its first events while
+ * that request is still being answered. A run still 'validating' that hears from
+ * the engine was therefore accepted: it is queued, and the event is applied to it.
  */
 export function planRunEvent(run: RunState, event: RunEvent & { event: RunEventName }, verdict?: ResultVerdict): EventPlan {
   if (event.seq <= run.lastEventSeq) return { kind: 'stale' };
+  if (run.status !== 'validating') return place(run, event, verdict);
+  const next = place({ ...run, status: 'queued' }, event, verdict);
+  if (next.kind === 'needs_result' || next.kind === 'stale') return next;
+  const accepted: Step = { from: 'validating', to: 'queued' };
+  return { kind: 'moved', steps: [accepted, ...(next.kind === 'moved' ? next.steps : [])], patch: next.patch };
+}
+
+function place(run: RunState, event: RunEvent & { event: RunEventName }, verdict?: ResultVerdict): EventPlan {
   const inFlight = IN_FLIGHT.includes(run.status);
   const nothing: EventPlan = { kind: 'noted', patch: {} };
 
@@ -130,14 +142,18 @@ export function planRunEvent(run: RunState, event: RunEvent & { event: RunEventN
     }
 
     case 'optimization.failed': {
-      if (!inFlight) return nothing;
+      // What the engine reports as failed is never applied, so a run that is waiting
+      // for a decision, or approved and not applied, fails too.
+      if (!inFlight && run.status !== 'awaiting_approval' && run.status !== 'approved') return nothing;
       const given = text(event.data.reason, 80);
       const reason = (FAILURE_REASONS as readonly string[]).includes(given) ? given : 'internal';
-      return move(run.status, ['failed'], { reason, failure: { reason: given, errors: [] } });
+      return move(run.status, ['failed'], { reason, failure: { reason: given, errors: [] }, ...(inFlight ? {} : { pendingDecision: null }) });
     }
 
     case 'optimization.cancelled':
-      return inFlight ? move(run.status, ['cancelled']) : nothing;
+      // A cancel can cross a result on its way: the engine holds the run as cancelled either way.
+      if (inFlight) return move(run.status, ['cancelled']);
+      return run.status === 'awaiting_approval' ? move(run.status, ['cancelled'], { pendingDecision: null }) : nothing;
 
     case 'optimization.result_ready': {
       if (!inFlight) return nothing;                              // a late result for a run that already ended

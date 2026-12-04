@@ -4,6 +4,7 @@ import solved from '../fixtures/optimization/portfolio-01.result.json';
 import infeasible from '../fixtures/optimization/portfolio-02.infeasible.json';
 import { approvalWindowDays, receiveRunEvent, type ReceiverDeps } from '@/lib/optimization/eventReceiver';
 import { resultHashOf } from '@/lib/optimization/result';
+import { readRun } from '@/lib/optimization/stored';
 import { memDb, type MemDb } from './_memDb';
 
 const RUN_ID = solved.run_id;
@@ -15,7 +16,7 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 const run = (patch: Record<string, unknown> = {}) => ({
   id: RUN_ID, orgId: ORG, kind: 'portfolio_selection', status: 'queued', solverStatus: null,
-  snapshotHash: golden.snapshot_hash, snapshot: golden.snapshot, resultHash: null, result: null,
+  snapshotHash: golden.snapshot_hash, snapshotJson: JSON.stringify(golden.snapshot), resultHash: null, resultJson: null,
   blockers: [], requestedBy: 'u-director', lastEventSeq: 0, ...patch,
 });
 
@@ -40,7 +41,7 @@ let mem: MemDb;
 let fetchRun: ReturnType<typeof vi.fn>;
 const deps = (patch: Partial<ReceiverDeps> = {}): ReceiverDeps => ({ fetchRun, approvalWindowDays: 14, now: () => NOW, ...patch });
 const send = (ev: unknown, d: ReceiverDeps = deps()) => receiveRunEvent(mem.db, ev, d);
-const stored = () => mem.get(RUN_PATH)!;
+const stored = () => readRun(mem.get(RUN_PATH)!) as unknown as Record<string, any>;
 const audit = () => mem.list(`${RUN_PATH}/audit`);
 const markers = () => mem.list(`${RUN_PATH}/events`);
 
@@ -111,11 +112,11 @@ describe('a run event that is applied', () => {
     const id = infeasible.run_id;
     const path = `optimizationRuns/${id}`;
     const none = infeasible.result as unknown as Record<string, unknown>;
-    mem = memDb({ [path]: run({ id, status: 'running', snapshot: infeasible.snapshot, snapshotHash: infeasible.snapshot_hash }) });
+    mem = memDb({ [path]: run({ id, status: 'running', snapshotJson: JSON.stringify(infeasible.snapshot), snapshotHash: infeasible.snapshot_hash }) });
     fetchRun.mockResolvedValue({ status: 200, body: engineRun(none, { run_id: id, snapshot_hash: infeasible.snapshot_hash }) });
     const r = await send(resultReady(none, { external_id: id, snapshot_hash: infeasible.snapshot_hash }));
     expect(r.body).toEqual({ ok: true, status: 'infeasible', applied: true });
-    const doc = mem.get(path)!;
+    const doc = readRun(mem.get(path)!) as unknown as Record<string, any>;
     expect(doc).toMatchObject({ status: 'infeasible', solverStatus: 'INFEASIBLE', resultHash: none.result_hash });
     expect((doc.result as { diagnostics: unknown[] }).diagnostics).toHaveLength(2);
     expect((doc.result as { selected: unknown[] }).selected).toEqual([]);
@@ -279,7 +280,10 @@ describe('delivery at least once, in any order', () => {
     'no event moves a run that is %s', async (status) => {
       for (const name of ['optimization.started', 'optimization.failed', 'optimization.cancelled', 'optimization.validation_failed',
         'optimization.result_ready', 'optimization.approval_needed', 'optimization.completed', 'optimization.progress']) {
-        mem = memDb({ [RUN_PATH]: run({ status, resultHash: 'sha256:kept', result: { kept: true } }) });
+        // the two exceptions have their own test below
+        if (name === 'optimization.failed' && (status === 'awaiting_approval' || status === 'approved')) continue;
+        if (name === 'optimization.cancelled' && status === 'awaiting_approval') continue;
+        mem = memDb({ [RUN_PATH]: run({ status, resultHash: 'sha256:kept', resultJson: '{"kept":true}' }) });
         const r = await send(envelope(name, { data: { reason: 'internal', stage: 'Ship', outcome: 'approved', result_hash: RESULT.result_hash } }));
         expect(r.body).toMatchObject({ ok: true, status, applied: false });
         expect(stored()).toMatchObject({ status, resultHash: 'sha256:kept', result: { kept: true } });
@@ -287,6 +291,27 @@ describe('delivery at least once, in any order', () => {
       }
       expect(fetchRun).not.toHaveBeenCalled();
     });
+
+  it.each([
+    ['optimization.failed', 'awaiting_approval', 'failed'],
+    ['optimization.failed', 'approved', 'failed'],
+    ['optimization.cancelled', 'awaiting_approval', 'cancelled'],
+  ])('%s ends a run that is %s: what the engine no longer holds is never applied', async (name, from, to) => {
+    mem = memDb({ [RUN_PATH]: run({ status: from, resultHash: 'sha256:kept', pendingDecision: { outcome: 'approved' } }) });
+    expect((await send(envelope(name, { data: { reason: 'verification_failed' } }))).body).toMatchObject({ status: to, applied: true });
+    expect(stored()).toMatchObject({ status: to, pendingDecision: null });
+    expect(audit()[0]).toMatchObject({ actor: 'aidos', from, to });
+  });
+
+  it('a run stored before it was sent takes the engine\'s first events: they say it was accepted', async () => {
+    mem = memDb({ [RUN_PATH]: run({ status: 'validating' }) });
+    await send(envelope('optimization.started'));
+    expect(stored()).toMatchObject({ status: 'running', lastEventSeq: 1 });
+    await send(resultReady());
+    expect(stored()).toMatchObject({ status: 'awaiting_approval', resultHash: RESULT.result_hash });
+    expect(audit().map(a => `${a.from}>${a.to}`)).toEqual(
+      ['validating>queued', 'queued>running', 'running>solved', 'solved>awaiting_approval']);
+  });
 
   it('"completed" approves nothing: the decision is this app\'s own', async () => {
     mem = memDb({ [RUN_PATH]: run({ status: 'awaiting_approval' }) });

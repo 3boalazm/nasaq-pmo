@@ -7,6 +7,8 @@ import { RUN_STATUSES, TERMINAL_RUN_STATUSES, type RunStatus } from '@/lib/optim
 const ALLOWED: [RunStatus, RunStatus][] = [
   ['draft', 'validating'],
   ['validating', 'blocked'], ['validating', 'queued'],
+  // sent and not accepted
+  ['validating', 'failed'], ['validating', 'cancelled'],
   ['blocked', 'draft'],
   ['queued', 'running'], ['queued', 'cancelled'],
   ['queued', 'solved'], ['queued', 'infeasible'], ['queued', 'failed'],
@@ -14,6 +16,8 @@ const ALLOWED: [RunStatus, RunStatus][] = [
   ['solved', 'awaiting_approval'],
   ['awaiting_approval', 'approved'], ['awaiting_approval', 'rejected'], ['awaiting_approval', 'expired'],
   ['approved', 'applied'], ['approved', 'expired'],
+  // what the engine reports as failed or cancelled is never applied
+  ['awaiting_approval', 'failed'], ['awaiting_approval', 'cancelled'], ['approved', 'failed'],
 ];
 const key = (a: string, b: string) => `${a}>${b}`;
 const allowed = new Set(ALLOWED.map(([a, b]) => key(a, b)));
