@@ -1,6 +1,7 @@
 import {
   LayoutGrid, Target, Layers3, PieChart, Sprout, FolderKanban, Inbox, PackageCheck, Map, Users2,
   Building2, FileText, ShieldAlert, Gavel, Landmark, Lightbulb, Network, UserCog, Settings2, Database,
+  Scale, Calculator, ClipboardCheck, History, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import type { UserRole } from '@/lib/types';
@@ -12,6 +13,8 @@ export interface NavLeaf {
   icon: LucideIcon;
   /** extra paths that should mark this item active */
   match?: string[];
+  /** paths under href do not mark it active: another item owns them */
+  exact?: boolean;
   /** key into the live counters the shell fetches */
   count?: 'requests' | 'deliverables' | 'decisions';
   keywords?: string;
@@ -41,6 +44,16 @@ export const NAV: NavSection[] = [
       { href: '/initiatives', ar: 'المبادرات', en: 'Initiatives', icon: Layers3 },
       { href: '/portfolio', ar: 'تحليل المحفظة', en: 'Portfolio analysis', icon: PieChart, keywords: 'bcg' },
       { href: '/benefits', ar: 'المنافع', en: 'Benefits', icon: Sprout },
+    ],
+  },
+  {
+    id: 'intelligence', ar: 'ذكاء القرار', en: 'Decision Intelligence', roles: ADMIN,
+    items: [
+      { href: '/optimization', ar: 'نظرة عامة', en: 'Overview', icon: Scale, exact: true, match: ['/optimization/runs'], keywords: 'optimization portfolio تحسين المحفظة' },
+      { href: '/optimization/new', ar: 'محسّن المحفظة', en: 'Portfolio optimizer', icon: Calculator, keywords: 'optimizer run تشغيل' },
+      { href: '/optimization/approvals', ar: 'مركز الاعتماد', en: 'Approval center', icon: ClipboardCheck },
+      { href: '/optimization/history', ar: 'سجل التشغيلات', en: 'Run history', icon: History },
+      { href: '/optimization/settings', ar: 'ملفات الأوزان والإعدادات', en: 'Profiles & settings', icon: SlidersHorizontal },
     ],
   },
   {
@@ -91,6 +104,6 @@ export function visibleNav(role: UserRole | undefined): NavSection[] {
 }
 
 export function isActive(pathname: string, item: NavLeaf): boolean {
-  const roots = [item.href, ...(item.match ?? [])];
-  return roots.some(r => pathname === r || pathname.startsWith(r + '/'));
+  const under = (r: string) => pathname === r || pathname.startsWith(r + '/');
+  return (item.exact ? pathname === item.href : under(item.href)) || (item.match ?? []).some(under);
 }

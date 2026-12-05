@@ -119,6 +119,32 @@ export const ACTION_STATUS: Record<string, StatusMeta> = {
   cancelled:   m('ملغي', 'Cancelled', 'neutral'),
 };
 
+export const OPTIMIZATION_RUN_STATUS: Record<string, StatusMeta> = {
+  draft:             m('مسودة', 'Draft', 'neutral'),
+  validating:        m('قيد الفحص والإرسال', 'Checking', 'info'),
+  blocked:           m('تمنعه البيانات', 'Blocked', 'warn'),
+  queued:            m('ينتظر البدء', 'Queued', 'info'),
+  running:           m('قيد التشغيل', 'Running', 'info'),
+  solved:            m('وصلت النتيجة', 'Solved', 'violet'),
+  awaiting_approval: m('بانتظار القرار', 'Awaiting decision', 'warn'),
+  approved:          m('معتمد ولم يُطبّق', 'Approved, not applied', 'violet'),
+  applied:           m('مطبّق', 'Applied', 'ok'),
+  infeasible:        m('لا توجد خطة', 'Infeasible', 'bad'),
+  failed:            m('لم يكتمل', 'Failed', 'bad'),
+  cancelled:         m('ملغي', 'Cancelled', 'neutral'),
+  rejected:          m('مرفوض', 'Rejected', 'neutral'),
+  expired:           m('منتهي الصلاحية', 'Expired', 'neutral'),
+};
+
+/** The solver's own status. FEASIBLE is never worded or colored as OPTIMAL. */
+export const SOLVER_STATUS: Record<string, StatusMeta> = {
+  OPTIMAL:       m('أمثل لهذا النموذج', 'Optimal for this model', 'ok'),
+  FEASIBLE:      m('صالح غير مُثبَت أمثليته', 'Feasible, not proven optimal', 'warn'),
+  INFEASIBLE:    m('لا خطة ممكنة', 'Infeasible', 'bad'),
+  UNKNOWN:       m('لم يُحسم', 'Unsettled', 'neutral'),
+  MODEL_INVALID: m('نموذج غير صالح', 'Invalid model', 'bad'),
+};
+
 export const BCG: Record<string, StatusMeta> = {
   star:          m('نجم', 'Star', 'accent'),
   cash_cow:      m('بقرة حلوب', 'Cash cow', 'ok'),
