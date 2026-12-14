@@ -11,6 +11,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "vitest run tests/e2e",
     "emulators": "firebase emulators:start --import=./emulator-data --export-on-exit",
     "dev:full": "concurrently \"npm run emulators\" \"npm run dev\"",
     "test:rules": "node scripts/test-rules.js && node scripts/test-storage-rules.js"
